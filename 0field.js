@@ -488,7 +488,7 @@ var GitRepository = class extends TypedSmartObject.Class {
 	}
 };
 //#endregion
-//#region dependencies/metatrom-ag/Manu/main/common/0field/Releases.ts
+//#region dependencies/metatrom-ag/Manu/main/common/0field/seedbank/Releases.ts
 /**
 * Purpose: decide which of a thing's versions or tags a ref names: its
 * latest release, or the highest release within a range.
@@ -568,17 +568,15 @@ const STABLE = /^v?(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})\.(0|[1-9]\d{0,14})$/;
 * graph resolves it to its own address, such as a path, a hash or a CID.
 */
 var OFieldIri = class OFieldIri extends TypedSmartObject {
-	/** Parses an oField IRI, or takes its parts; refuses either when it is not one, naming the fault. */
+	/** Parses a 0field IRI, or takes its parts; refuses either when it is not one, naming the fault. */
 	constructor(uri) {
 		super(typeof uri === "string" ? parts(uri) : uri);
 		this.#refuseUnlessCanonical(uri);
 	}
 	/**
-	* The oField IRI an IRI is; none where it is no oField IRI, or none in canonical form. An IRI of the scheme `oasis:`,
-	* the one before `ofield:`, is refused, naming `ofield://`.
+	* The 0field IRI an IRI is; none where it is no 0field IRI, or none in canonical form.
 	*/
 	static of(iri) {
-		OFieldIri.refuseRetired(iri);
 		if (!iri.startsWith(SCHEME)) return void 0;
 		try {
 			return new OFieldIri(iri);
@@ -586,11 +584,25 @@ var OFieldIri = class OFieldIri extends TypedSmartObject {
 			return;
 		}
 	}
-	/** Refuses an address of the scheme `oasis:`, the one before `ofield:`, naming `ofield://`; any other passes. */
-	static refuseRetired(address) {
-		if (address.startsWith(RETIRED)) throw new TypeError(`the scheme is ofield://, not oasis://: ${address}`);
+	/**
+	* The 0field IRI a workbench names itself by in its `@id`, `0field://<namespace>/<Name>`; none for anything else: no
+	* string, no 0field IRI, an npm package, or one naming a source, a ref or a subpath.
+	*/
+	static ofWorkbench(id) {
+		const iri = typeof id === "string" ? OFieldIri.of(id) : void 0;
+		if (iri === void 0) return void 0;
+		const { namespace, source, ref, subpath } = iri.model;
+		return namespace === "npm" || source !== void 0 || ref !== void 0 || subpath !== void 0 ? void 0 : iri;
 	}
-	/** An IRI as it names no ref: an oField IRI without its ref, anything else — no oField IRI — as it stands. */
+	/**
+	* Whether a reference names its scheme, so it is read as it stands rather than against a base: a 0field IRI, whose
+	* scheme starts with a digit, or any reference whose scheme RFC 3986 reads, a letter first. A URL parser takes
+	* `0field://…` against its base as a path below it.
+	*/
+	static isAbsolute(reference) {
+		return reference.startsWith(SCHEME) || /^[A-Za-z][A-Za-z\d+.-]*:/.test(reference);
+	}
+	/** An IRI as it names no ref: a 0field IRI without its ref, anything else — no 0field IRI — as it stands. */
 	static unpinned(iri) {
 		const uri = OFieldIri.of(iri);
 		if (uri === void 0) return iri;
@@ -610,17 +622,17 @@ var OFieldIri = class OFieldIri extends TypedSmartObject {
 		return /^[0-9a-f]{40}$/.test(ref) || Releases.range.test(ref) || new Releases([ref]).latest === ref;
 	}
 	/**
-	* The oField IRI a reference naming no scheme names, read against this one as RFC 3986 resolves it — `//`, `/`, `.`
+	* The 0field IRI a reference naming no scheme names, read against this one as RFC 3986 resolves it — `//`, `/`, `.`
 	* and `..` as they read there — with every part kept as written, a range and what a URL would percent-encode among
-	* them. A fragment is cut before it is resolved, as no oField IRI has one; no oField IRI has a query either, so a `?`
-	* is part of the path. Refused, naming the fault, where it names no oField IRI in canonical form.
+	* them. A fragment is cut before it is resolved, as no 0field IRI has one; no 0field IRI has a query either, so a `?`
+	* is part of the path. Refused, naming the fault, where it names no 0field IRI in canonical form.
 	*/
 	resolve(reference) {
 		const unfragmented = reference.split("#")[0];
 		if (unfragmented === "") return this;
 		if (unfragmented.startsWith("//")) {
 			const root = unfragmented.indexOf("/", 2);
-			return new OFieldIri(root === -1 ? `ofield:${unfragmented}` : `ofield:${unfragmented.slice(0, root)}${join(withoutDotSegments(unfragmented.slice(root).split("/").slice(1).map(plain$1)))}`);
+			return new OFieldIri(root === -1 ? `0field:${unfragmented}` : `0field:${unfragmented.slice(0, root)}${join(withoutDotSegments(unfragmented.slice(root).split("/").slice(1).map(plain$1)))}`);
 		}
 		const printed = this.toString();
 		const root = printed.indexOf("/", SCHEME.length);
@@ -644,7 +656,7 @@ var OFieldIri = class OFieldIri extends TypedSmartObject {
 		return `${SCHEME}${from}${namespace}/${name}@${ref.replaceAll("%", "%25")}${inside}`;
 	}
 	#refuseUnlessCanonical(uri) {
-		if (typeof this.model !== "object" || this.model === null) throw new TypeError("an oField URI model is an object");
+		if (typeof this.model !== "object" || this.model === null) throw new TypeError("a 0field URI model is an object");
 		const printed = this.toString();
 		if (typeof uri === "string") {
 			if (printed !== uri) throw new TypeError(`not in canonical form, which is ${printed}: ${uri}`);
@@ -660,15 +672,13 @@ var OFieldIri = class OFieldIri extends TypedSmartObject {
 		return source === void 0 ? "" : `${source.replaceAll("%", "%25").replaceAll("/", "%2F")}:`;
 	}
 };
-const SCHEME = "ofield://";
-const RETIRED = "oasis:";
+const SCHEME = "0field://";
 const RANGE = /[\^~*\s]/;
 function parts(uri) {
 	const refuse = (fault) => {
 		throw new TypeError(`${fault}: ${uri}`);
 	};
-	OFieldIri.refuseRetired(uri);
-	if (!uri.startsWith(SCHEME)) refuse("not an oField URI");
+	if (!uri.startsWith(SCHEME)) refuse("not a 0field URI");
 	const rest = uri.slice(9);
 	const slash = rest.indexOf("/");
 	if (slash === -1) refuse("no name");
@@ -732,7 +742,7 @@ function decoded(part, refuse) {
 	}
 }
 //#endregion
-//#region dependencies/metatrom-ag/Manu/main/common/0field/Workbench.ts
+//#region dependencies/metatrom-ag/Manu/main/common/0field/workbench/Workbench.ts
 /**
 * Purpose: say what stands under one SmartObject's name — its domain, in its
 * own words — in one stored node that is also the dictionary its nodes name.
@@ -752,7 +762,7 @@ function decoded(part, refuse) {
 */
 var Workbench = class Workbench extends GitRepository {
 	/** The IRI of the type of a workbench node. */
-	static type = "ofield://metatrom-ag/Manu/Workbench";
+	static type = "0field://metatrom-ag/Manu/Workbench";
 	static #tools;
 	/** Registers the tools {@link Workbench.create} and each workbench's `check`, `upgrade`, `watch`, `carry` and `readToken` delegate to; called by Core when it loads. */
 	static useTools(tools) {
@@ -763,7 +773,7 @@ var Workbench = class Workbench extends GitRepository {
 		return Workbench.#registered().create(name, template);
 	}
 	static #registered() {
-		if (Workbench.#tools === void 0) throw new Error("no tools work on a workbench: load ofield://metatrom-ag/Core, which registers them");
+		if (Workbench.#tools === void 0) throw new Error("no tools work on a workbench: load 0field://metatrom-ag/Core, which registers them");
 		return Workbench.#tools;
 	}
 	/** A workbench of the model a node stored it as, or one read from the working tree at a folder. */
@@ -804,7 +814,7 @@ var Workbench = class Workbench extends GitRepository {
 	* `workbench.jsonld`, or, where that names none, by its `origin` remote.
 	*/
 	names(id) {
-		return id === (this.#named ?? this.id);
+		return id === (this.#named ?? this.originId);
 	}
 	/** The branch of a SmartObject's one checkout; none where it has none, refused where it has several, so a ref is named. */
 	branch(id) {
@@ -876,11 +886,31 @@ var Workbench = class Workbench extends GitRepository {
 	async readToken(token) {
 		return Workbench.#registered().readToken(token);
 	}
-	/** The SmartObject this repository develops, `<namespace>/<Name>` as its `origin` remote names it; none without one. */
+	/**
+	* The SmartObject this repository develops, `<namespace>/<Name>`: the one the URL of its `origin` remote names; where
+	* that names none — no origin, a path as `git clone <path>` writes it, or a `file://` URL — the one the `@id` of its
+	* root's `workbench.jsonld` names in oField; none where neither names one. Refused, naming that file, where the origin
+	* names none and the file is no JSON object.
+	*/
 	get id() {
+		return this.originId ?? this.#named;
+	}
+	/**
+	* The SmartObject the URL of its `origin` remote names, `<namespace>/<Name>`, whatever its root's `workbench.jsonld`
+	* holds; none where it has no origin, or one on this host — a path as `git clone <path>` writes
+	* it, or a `file://` URL.
+	*/
+	get originId() {
 		const url = this.remote("origin");
-		const named = url === void 0 ? null : /[/:]([^/:]+)\/([^/:]+?)(?:\.git)?\/*$/.exec(url);
+		if (url === void 0 || Workbench.#local(url)) return void 0;
+		const named = /[/:]([^/:]+)\/([^/:]+?)(?:\.git)?\/*$/.exec(url);
 		return named === null ? void 0 : `${named[1]}/${named[2]}`;
+	}
+	static #local(url) {
+		if (/^file:\/\//i.test(url) || /^[A-Za-z]:[\\/]/.test(url)) return true;
+		const colon = url.indexOf(":");
+		const slash = url.indexOf("/");
+		return colon === -1 || slash !== -1 && slash < colon;
 	}
 	#worktrees() {
 		return this.worktrees.flatMap(({ name, path: worktree }) => {
@@ -1120,25 +1150,23 @@ var ModuleHookChain = class extends TypedSmartObject {
 	}
 	/**
 	* The first URL a hook resolves the specifier to, the hooks asked in the order they were put in use; `undefined` where
-	* none does. A specifier of the scheme `oasis:`, the one before `ofield:`, is refused before any hook is asked, naming
-	* `ofield://`.
+	* none does.
 	*/
 	resolve(specifier, parentURL) {
-		OFieldIri.refuseRetired(specifier);
 		for (const hook of this.#hooks) {
 			const url = hook.resolve?.(specifier, parentURL);
 			if (url !== void 0) return url;
 		}
 	}
 	/**
-	* Where an address lies, read from an anchor: a URL or an oField IRI as the hooks resolve it, where one does; a
+	* Where an address lies, read from an anchor: a URL or a 0field IRI as the hooks resolve it, where one does; a
 	* Windows path from its drive letter, `C:\x.ts` or `C:/x.ts`, as the file it names; any other path read from the
 	* anchor. Refused, naming the address, where it names a data ref ({@link OFieldIri.isDataRef}): a data ref holds data,
 	* and code runs from a branch, a tag or a release.
 	*/
 	locate(address, anchor) {
 		if (OFieldIri.isDataRef(OFieldIri.of(address)?.model.ref)) throw new Error(`nothing runs from a data ref: ${address}`);
-		const located = /^[A-Za-z]:[\\/]/.test(address) ? new URL(`file:///${address.replaceAll("%", "%25").replaceAll("#", "%23").replaceAll("\\", "/")}`).href : /^[A-Za-z][A-Za-z\d+.-]+:/.test(address) ? address : new URL(address, anchor).href;
+		const located = /^[A-Za-z]:[\\/]/.test(address) ? new URL(`file:///${address.replaceAll("%", "%25").replaceAll("#", "%23").replaceAll("\\", "/")}`).href : OFieldIri.isAbsolute(address) ? address : new URL(address, anchor).href;
 		return this.resolve(located, anchor) ?? located;
 	}
 	/**
@@ -1171,24 +1199,24 @@ var ModuleHookChain = class extends TypedSmartObject {
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/browser/BrowserOFieldHook.ts
 /**
-* Purpose: load a SmartObject by its oField IRI in a tab.
+* Purpose: load a SmartObject by its 0field IRI in a tab.
 *
-* Intention: realizes {@link ModuleHook} for the `ofield` scheme, which no
+* Intention: realizes {@link ModuleHook} for the `0field` scheme, which no
 * browser imports, by naming the URL a web server serves the file at: the
 * IRI's own path below the base its model names. A browser extension, or
 * anything else that reaches a tab's {@link ModuleHookChain}, answers in
 * its place by coming first.
 */
 var BrowserOFieldHook = class extends TypedSmartObject {
-	name = "ofield";
-	schemes = ["ofield"];
+	name = "0field";
+	schemes = ["0field"];
 	/**
-	* The URL of the file an oField IRI names, exact in case: `ofield://<namespace>/<Name>[@<ref>]:<subpath>` at
+	* The URL of the file a 0field IRI names, exact in case: `0field://<namespace>/<Name>[@<ref>]:<subpath>` at
 	* `<base><namespace>/<Name>[@<ref>]/<subpath>`, the ref one segment however many slashes it holds, and `<Name>.ts`
-	* where it names no subpath. `ofield://npm/…` it passes on.
+	* where it names no subpath. `0field://npm/…` it passes on.
 	*/
 	resolve(specifier) {
-		if (!specifier.startsWith("ofield:")) return void 0;
+		if (!specifier.startsWith("0field:")) return void 0;
 		const { namespace, name, ref, subpath } = new OFieldIri(specifier).model;
 		if (namespace === "npm") return void 0;
 		const tree = ref === void 0 ? name : `${name}@${encodeURIComponent(ref)}`;
@@ -1201,7 +1229,7 @@ var BrowserOFieldHook = class extends TypedSmartObject {
 * Purpose: find what a SmartObject is stored as, from a tab.
 *
 * Intention: realizes the {@link Storage} a Persistence uses over the
-* browser's `fetch`, which reads only by waiting: an oField IRI at the URL
+* browser's `fetch`, which reads only by waiting: a 0field IRI at the URL
 * the tab's {@link ModuleHookChain} names for it, any other address as a
 * URL read from the place it anchors to, and a folder as its server lists
 * it. What a read fetched, the tab's kernel keeps for the reads that answer
@@ -1210,17 +1238,17 @@ var BrowserOFieldHook = class extends TypedSmartObject {
 var BrowserStorage = class extends TypedSmartObject {
 	#hooks;
 	#fetched;
-	/** Over the chain an oField IRI resolves through, and the texts the tab's reads have fetched, by location. */
+	/** Over the chain a 0field IRI resolves through, and the texts the tab's reads have fetched, by location. */
 	constructor(model, hooks, fetched) {
 		super(model);
 		this.#hooks = hooks;
 		this.#fetched = fetched;
 	}
-	/** The location an address names: an oField IRI in canonical form, any other address as the URL it names from the anchor; a fragment dropped. */
+	/** The location an address names: a 0field IRI in canonical form, any other address as the URL it names from the anchor; a fragment dropped. */
 	location(address) {
 		if (address === "") throw new Error("an empty address names no model");
 		const located = address.split("#")[0];
-		if (located.startsWith("ofield:")) return new OFieldIri(located).toString();
+		if (located.startsWith("0field:")) return new OFieldIri(located).toString();
 		return new URL(located, this.model.anchor).href;
 	}
 	/**
@@ -1254,7 +1282,7 @@ var BrowserStorage = class extends TypedSmartObject {
 	*/
 	async list(address) {
 		const location = this.location(address);
-		const url = location.startsWith("ofield:") ? this.#folderOf(location) : location.endsWith("/") ? location : `${location}/`;
+		const url = location.startsWith("0field:") ? this.#folderOf(location) : location.endsWith("/") ? location : `${location}/`;
 		const response = await fetch(url, { headers: { accept: "application/json" } });
 		if (response.status === 404 || response.status === 410) return [];
 		if (!response.ok) throw new Error(`${url} answered ${response.status}`);
@@ -1292,7 +1320,7 @@ var BrowserStorage = class extends TypedSmartObject {
 	async #fetch(location, afresh = false) {
 		const kept = afresh ? void 0 : this.#fetched.get(location);
 		if (kept !== void 0) return kept;
-		const url = location.startsWith("ofield:") ? this.#hooks.resolve(location, this.model.anchor) : location;
+		const url = location.startsWith("0field:") ? this.#hooks.resolve(location, this.model.anchor) : location;
 		if (url === void 0) throw new Error(`no hook resolves ${location}`);
 		const response = await fetch(url, afresh ? { cache: "no-cache" } : void 0);
 		if (response.status === 404 || response.status === 410) return void 0;
@@ -1362,7 +1390,7 @@ var BrowserKernel = class BrowserKernel extends TypedSmartObject {
 		return new BrowserStorage({ anchor: this.anchor(place) }, this.hooks, this.#fetched);
 	}
 	/**
-	* The class a type names, exported by default from its module. A SmartObject class named by an oField IRI is recorded
+	* The class a type names, exported by default from its module. A SmartObject class named by a 0field IRI is recorded
 	* through its own `loaded`, the first time this kernel loads it and before any program has built it, as loaded from
 	* that IRI's namespace and the version its workbench's `workbench.jsonld` names, so its element is named after that
 	* release; a `workbench.jsonld` that holds no JSON object, or a version no element name holds, is refused, naming it.
@@ -1684,7 +1712,7 @@ var PackageManifest = class extends JsonObject {
 	}
 };
 //#endregion
-//#region dependencies/metatrom-ag/Manu/main/common/0field/Tags.ts
+//#region dependencies/metatrom-ag/Manu/main/common/0field/seedbank/Tags.ts
 /**
 * Purpose: say which releases of a workbench a store holds, each by its tag,
 * and where its tree stands.
@@ -1693,8 +1721,8 @@ var PackageManifest = class extends JsonObject {
 * through a {@link Folder}, each by the version its {@link Workbench} names —
 * written by Descriptor's Generator, so a tree says its own version;
 * {@link Releases} chooses the latest. The oField hook uses it to find the
-* tree a tag or no ref names, and the stores to find the workbenches they hold
-* a release of.
+* tree a tag or no ref names, and each realization of `Stores` to find the
+* workbenches they hold a release of.
 */
 var Tags = class extends TypedSmartObject {
 	/**
@@ -1721,11 +1749,11 @@ var Tags = class extends TypedSmartObject {
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeStores.ts
 /**
-* Purpose: find the stores of the host this process runs on, in the order
-* they are read, and the workbenches they hold.
+* Purpose: find the stores of the seedbank of the host this process runs
+* on, in the order they are read, and the workbenches they hold.
 *
 * Intention: realizes {@link Stores} over Node's API — `process.env`,
-* `os.homedir()`, {@link ReadOnlyNodeFolder.native} — which Node, Deno and
+* `os.homedir()`, `fs.statSync`, {@link ReadOnlyNodeFolder.native} — which Node, Deno and
 * Bun all implement; {@link NodeStores.of} reads the host into its
 * {@link StoresModel}, and every store it hands out is a
 * {@link ReadOnlyNodeFolder}. It uses each workbench's {@link Tags}.
@@ -1742,14 +1770,13 @@ var NodeStores = class NodeStores extends TypedSmartObject {
 		});
 	}
 	get all() {
-		if (this.model.oFieldHome !== void 0) return [this.own];
-		return [this.shared, this.own].filter((store) => store?.exists === true);
+		return (this.model.oFieldHome === void 0 ? [this.shared, this.own] : [this.own]).filter((store) => store?.exists === true);
 	}
 	get own() {
 		if (this.model.oFieldHome === void 0) return this.folderAt(this.model.home).folder(".0field");
-		const oFieldHome = this.folderAt(this.model.oFieldHome);
-		if (!oFieldHome.exists) throw new Error(`OFIELD_HOME is no folder: ${oFieldHome.path}`);
-		return oFieldHome;
+		const standing = this.standing(this.model.oFieldHome);
+		if (standing === null) throw new Error(`OFIELD_HOME is no folder: ${this.model.oFieldHome}`);
+		return this.folderAt(standing ?? this.model.oFieldHome);
 	}
 	get shared() {
 		if (this.model.platform === "darwin") return this.folderAt("/Users/Shared/.0field");
@@ -1760,6 +1787,17 @@ var NodeStores = class NodeStores extends TypedSmartObject {
 		const folders = (folder) => folder.entries.filter(isFolder);
 		const named = this.all.flatMap((store) => folders(store.folder("0field")).flatMap((namespace) => folders(namespace).map((workbench) => `${namespace.name}/${workbench.name}`).filter((id) => new Tags(store, id).latest !== void 0)));
 		return [...new Set(named)].sort();
+	}
+	/**
+	* What stands at an absolute POSIX path, every link followed: a folder, as the path where it is one and as its real
+	* path where the path is a link to it; `undefined` where nothing does; `null` where something that is no folder does.
+	*/
+	standing(path) {
+		const { lstatSync, realpathSync, statSync } = process.getBuiltinModule("node:fs");
+		const stat = statSync(path, { throwIfNoEntry: false });
+		if (stat === void 0) return void 0;
+		if (!stat.isDirectory()) return null;
+		return lstatSync(path).isDirectory() ? path : ReadOnlyNodeFolder.native(realpathSync(path)).path;
 	}
 	/** The {@link Folder} at an absolute POSIX path, a {@link ReadOnlyNodeFolder}. */
 	folderAt(path) {
@@ -1772,7 +1810,7 @@ var NodeStores = class NodeStores extends TypedSmartObject {
 * Purpose: load an npm package from the store on this host's disk, without
 * `node_modules`.
 *
-* Intention: realizes {@link ModuleHook} for `ofield://npm/…` and for the bare
+* Intention: realizes {@link ModuleHook} for `0field://npm/…` and for the bare
 * and `#…` imports a stored package makes, over Node's API —
 * {@link NodeStores}, {@link ReadOnlyNodeFolder}, `node:path`, `node:module` —
 * which Node, Deno and Bun all implement. It reads a package through its
@@ -1786,9 +1824,9 @@ var NodeNpmHook = class NodeNpmHook extends TypedSmartObject {
 	/** A file inside a stored package below a store: `/npm/<name>/<version>/package/…`, naming the package's name and version. */
 	static stored = /\/npm\/((?:@[^/]+\/)?[^/]+)\/([^/]+)\/package\/./;
 	name = "npm";
-	schemes = ["ofield"];
+	schemes = ["0field"];
 	/**
-	* The stored file an import names: `ofield://npm/…` by its version — the latest release without one, the highest
+	* The stored file an import names: `0field://npm/…` by its version — the latest release without one, the highest
 	* within a range — a bare import by the exact version its package's descriptor names in `uses`, or its own version
 	* where it names the importing package itself, and a `#…` import by the `imports` of the `package.json` governing
 	* the importing file; the {@link PackageManifest} picks the file. A builtin it passes on.
@@ -1797,7 +1835,7 @@ var NodeNpmHook = class NodeNpmHook extends TypedSmartObject {
 		return this.#resolved(specifier, parentURL, "import");
 	}
 	#resolved(specifier, parentURL, kind) {
-		if (specifier.startsWith("ofield:")) {
+		if (specifier.startsWith("0field:")) {
 			const { source, namespace, name, ref, subpath } = new OFieldIri(specifier).model;
 			if (namespace !== "npm") return void 0;
 			if (source !== void 0) throw new Error(`oField sources are not read yet: ${source}`);
@@ -1849,7 +1887,8 @@ var NodeNpmHook = class NodeNpmHook extends TypedSmartObject {
 	#resolver = (parentURL, specifier) => {
 		const resolved = this.resolve(specifier, parentURL);
 		if (resolved !== void 0) return resolved;
-		if (/^\.{0,2}\//.test(specifier) || /^[a-z][a-z\d+.-]*:/i.test(specifier)) return new URL(specifier, parentURL).href;
+		if (specifier.startsWith("0field:")) return specifier;
+		if (/^\.{0,2}\//.test(specifier) || OFieldIri.isAbsolute(specifier)) return new URL(specifier, parentURL).href;
 		if (this.#isBuiltin(specifier)) return specifier.startsWith("node:") ? specifier : `node:${specifier}`;
 		throw new Error(`no ${specifier} to resolve from ${parentURL}`);
 	};
@@ -2031,10 +2070,10 @@ var NodeNpmHook = class NodeNpmHook extends TypedSmartObject {
 const RESOLVE = /\bimport\.meta\.resolve\s*\(/;
 const RESOLVER = "metatrom.oField.resolve";
 //#endregion
-//#region dependencies/metatrom-ag/Manu/main/common/0field/BuiltWorkbench.ts
+//#region dependencies/metatrom-ag/Manu/main/common/0field/workbench/BuiltWorkbench.ts
 /**
-* Purpose: let a SmartObject run where no store is, from the workbench its
-* build carries.
+* Purpose: let a SmartObject run with its seedbank empty, from the
+* workbench its build carries.
 *
 * Intention: one is the {@link Workbench} a built SmartObject carries —
 * its `workbench.jsonld` as text, the classes it lists and its data files —
@@ -2054,7 +2093,7 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 	* within the workbench — and each data file by its path. In Node, Deno and Bun what it carries is then read from here
 	* before any store, and counted as held when the kernel fills the stores. Each text is kept as a stored one is read, a
 	* leading byte order mark dropped, and the one registered holds in its model the `@id` and the version its text
-	* names. Refused, naming it, where the text names no workbench by an oField IRI of its own
+	* names. Refused, naming it, where the text names no workbench by a 0field IRI of its own
 	* or lists its classes as anything but descriptor paths, where a class it lists is not carried, where a file's path is
 	* no plain path within the workbench — `./`, `..`, `\`, a leading or a doubled `/` — or is its `workbench.jsonld`,
 	* and where another text of that workbench is registered already; the same texts again leave the first registration
@@ -2070,8 +2109,8 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 		}
 		if (typeof model !== "object" || model === null || Array.isArray(model)) throw new Error(`a built workbench.jsonld is a JSON object: ${workbench}`);
 		const { "@id": id, classes: listed } = model;
-		const named = typeof id === "string" ? OFieldIri.of(id)?.model : void 0;
-		if (typeof id !== "string" || named === void 0 || named.namespace === "npm" || named.source !== void 0 || named.ref !== void 0 || named.subpath !== void 0) throw new Error(`a built workbench.jsonld names its workbench by an @id, ofield://<namespace>/<Name>: ${String(id)}`);
+		const iri = OFieldIri.ofWorkbench(id);
+		if (iri === void 0) throw new Error(`a built workbench.jsonld names its workbench by an @id, 0field://<namespace>/<Name>: ${String(id)}`);
 		if (listed !== void 0 && !(Array.isArray(listed) && listed.every((each) => typeof each === "string"))) throw new Error(`${id} lists its classes as descriptor paths`);
 		for (const descriptor of listed ?? []) {
 			const path = descriptor.replace(/\.descriptor\.jsonld$/, "");
@@ -2082,7 +2121,7 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 			if (path.includes("\\") || path.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) throw new Error(`${id} carries a file at ${path}, no plain path within it`);
 		}
 		const carried = new Map([...Object.entries(files).map(([path, text]) => [path, unmarked(text)]), ["workbench.jsonld", workbench]]);
-		const key = `${named.namespace}/${named.name}`;
+		const key = `${iri.model.namespace}/${iri.model.name}`;
 		const held = BuiltWorkbench.#registered.get(key)?.files;
 		if (held !== void 0) {
 			if (held.size === carried.size && [...carried].every(([path, text]) => held.get(path) === text)) return;
@@ -2090,7 +2129,7 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 		}
 		const { version } = model;
 		const built = new BuiltWorkbench({
-			"@id": id,
+			"@id": iri.toString(),
 			...typeof version === "string" ? { version } : {}
 		});
 		built.#carried = {
@@ -2100,7 +2139,7 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 		BuiltWorkbench.#registered.set(key, built);
 	}
 	/**
-	* The workbench a build registered that an oField IRI names, by its `@id`: at no ref, at `latest`, or at its own
+	* The workbench a build registered that a 0field IRI names, by its `@id`: at no ref, at `latest`, or at its own
 	* version's tag, `v<version>`, or a range holding that version; none for any other ref, a branch, a sha or a data ref
 	* among them, and for an IRI of no registered workbench.
 	*/
@@ -2192,28 +2231,90 @@ var GitNotes = class GitNotes extends TypedSmartObject {
 	}
 };
 //#endregion
+//#region dependencies/metatrom-ag/Manu/main/common/0field/workbench/MountedWorkbench.ts
+/**
+* Purpose: let a running program's own types be what it names them by with
+* no ref, from wherever it reads or writes, with its seedbank empty.
+*
+* Intention: one is the folder a running program mounts as the tree of
+* its own workbench, for the realm — the sibling of a {@link BuiltWorkbench},
+* pointing at a folder where that one holds carried texts. In Node, Deno and
+* Bun the oField hook answers an IRI naming no ref of that workbench from the
+* folder, so the storage, the kernel's classes and its fill read it there,
+* and the fill counts it as held.
+*/
+var MountedWorkbench = class MountedWorkbench extends TypedSmartObject {
+	static #mounted = /* @__PURE__ */ new Map();
+	#folder;
+	/**
+	* Mounts the folder of a running program's own code as the tree of the workbench its `workbench.jsonld` names by
+	* its `@id`, called by the program as it loads, before its model is restored, with its own `import.meta.url`.
+	* Refused, naming both, where the folder does not hold the module at the URL it is handed; refused, naming it, where
+	* the folder holds no `workbench.jsonld` or one naming no workbench by a 0field IRI of its own,
+	* `0field://<namespace>/<Name>`, and where that workbench is mounted already at another folder; the same folder again
+	* leaves the first mount as it is.
+	*/
+	static use(root, caller) {
+		if (!holds(root, caller)) throw new Error(`a mounted folder holds the module mounting it: ${root.path} does not hold ${caller}`);
+		const file = root.file("workbench.jsonld");
+		if (!file.exists) throw new Error(`a mounted folder holds its workbench.jsonld: ${file.path}`);
+		const id = file.readJsonObject()["@id"];
+		const iri = OFieldIri.ofWorkbench(id);
+		if (iri === void 0) throw new Error(`a mounted workbench.jsonld names its workbench by an @id, 0field://<namespace>/<Name>: ${file.path} names ${String(id)}`);
+		const key = `${iri.model.namespace}/${iri.model.name}`;
+		const held = MountedWorkbench.#mounted.get(key)?.folder;
+		if (held !== void 0) {
+			if (held.path === root.path) return;
+			throw new Error(`${iri} is mounted already at ${held.path}, so ${root.path} is not mounted`);
+		}
+		const mounted = new MountedWorkbench({ "@id": iri.toString() });
+		mounted.#folder = root;
+		MountedWorkbench.#mounted.set(key, mounted);
+	}
+	/**
+	* The workbench a program mounted that a 0field IRI names, by its `@id`, at no ref; none for any ref, `latest`, a
+	* tag and a range among them, which name releases, and for an IRI of no mounted workbench.
+	*/
+	static of(iri) {
+		const named = OFieldIri.of(iri)?.model;
+		if (named === void 0 || named.source !== void 0 || named.ref !== void 0) return void 0;
+		return MountedWorkbench.#mounted.get(`${named.namespace}/${named.name}`);
+	}
+	/** The folder its program mounted; none for one no program mounted, such as one restored from its model. */
+	get folder() {
+		return this.#folder;
+	}
+};
+function holds(root, url) {
+	const named = URL.parse(url);
+	if (named?.protocol !== "file:" || !["", "localhost"].includes(named.hostname) || /%2f|%5c/i.test(named.pathname) || named.pathname.endsWith("/")) return false;
+	return root.at(decodeURIComponent(named.pathname).replace(/^\/(?=[A-Za-z]:\/)/, "")).ancestors.some((ancestor) => ancestor.is(root));
+}
+//#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeOFieldHook.ts
 /**
-* Purpose: load a SmartObject by its oField IRI from this host's disk.
+* Purpose: load a SmartObject by its 0field IRI from this host's disk.
 *
-* Intention: realizes {@link ModuleHook} for the `ofield` scheme over Node's
+* Intention: realizes {@link ModuleHook} for the `0field` scheme over Node's
 * API — {@link NodeStores}, {@link ReadOnlyNodeFolder} — which Node, Deno and
 * Bun all implement, leaving to the runtime loading the file it resolves. It
 * reads a URI as an {@link OFieldIri}, a range through {@link Releases}, a
-* branch from the {@link Workbench} the importing file belongs to, and a tag, or
-* a URI naming no ref, by the {@link Tags} of each store.
+* branch from the {@link Workbench} the importing file belongs to, a URI naming
+* no ref of a {@link MountedWorkbench} from its folder, and a tag, or a URI
+* naming no ref, by the {@link Tags} of each store.
 */
 var NodeOFieldHook = class extends TypedSmartObject {
-	name = "ofield";
-	schemes = ["ofield"];
+	name = "0field";
+	schemes = ["0field"];
 	/**
-	* The file an oField IRI names: a tag or a sha from the stores, a range as the highest release of every store's tags
-	* within it; a branch from the {@link Workbench} the importing file belongs to, which also names the branch taken when
-	* the URI names no ref; the importing file's own workbench, named with no ref, from the working tree it stands in;
-	* elsewhere no ref, or `latest`, is the latest release the stores hold. `ofield://npm/…` it passes on.
+	* The file a 0field IRI names: a tag or a sha from the stores, a range as the highest release of every store's tags
+	* within it; a branch from the {@link Workbench} the importing file belongs to. Named with no ref, the importing
+	* file's own workbench is the working tree it stands in, then a workbench the running program mounted, a
+	* {@link MountedWorkbench}, is its folder, then the branch that {@link Workbench} checks out names it; elsewhere no
+	* ref, or `latest`, is the latest release the stores hold. `0field://npm/…` it passes on.
 	*/
 	resolve(specifier, parentURL) {
-		if (!specifier.startsWith("ofield:")) return void 0;
+		if (!specifier.startsWith("0field:")) return void 0;
 		const iri = new OFieldIri(specifier);
 		if (iri.model.namespace === "npm") return void 0;
 		const entry = this.tree(specifier, parentURL).file(entryOf(iri));
@@ -2221,7 +2322,7 @@ var NodeOFieldHook = class extends TypedSmartObject {
 		return this.url(entry);
 	}
 	/**
-	* The tree an oField IRI names on this host, as {@link NodeOFieldHook.resolve} finds it, whatever its subpath; refused,
+	* The tree a 0field IRI names on this host, as {@link NodeOFieldHook.resolve} finds it, whatever its subpath; refused,
 	* naming where it looked, where there is none.
 	*/
 	tree(specifier, parentURL) {
@@ -2229,7 +2330,7 @@ var NodeOFieldHook = class extends TypedSmartObject {
 		if (tree === void 0) throw new Error(missing());
 		return tree;
 	}
-	/** The tree an oField IRI names on this host, as {@link NodeOFieldHook.tree} finds it; none where this host holds none. */
+	/** The tree a 0field IRI names on this host, as {@link NodeOFieldHook.tree} finds it; none where this host holds none. */
 	find(specifier, parentURL) {
 		return this.#lookup(specifier, parentURL).tree;
 	}
@@ -2238,7 +2339,7 @@ var NodeOFieldHook = class extends TypedSmartObject {
 		if (source !== void 0) throw new Error(`oField sources are not read yet: ${source}`);
 		const id = `${namespace}/${name}`;
 		const repository = Workbench.above(parentURL === void 0 ? void 0 : this.folderOf(parentURL));
-		const own = ref === void 0 ? repository?.own(id) : void 0;
+		const own = ref === void 0 ? repository?.own(id) ?? MountedWorkbench.of(specifier)?.folder : void 0;
 		if (own !== void 0) return {
 			tree: own,
 			missing: () => ""
@@ -2285,12 +2386,12 @@ var NodeOFieldHook = class extends TypedSmartObject {
 		return ReadOnlyNodeFolder.urlOf(this.model.realPaths ? ReadOnlyNodeFolder.native(file.path).real : file);
 	}
 };
-/** The file an oField IRI names within its tree: its subpath, or, naming none, the workbench's own SmartObject `<Name>.ts`. */
+/** The file a 0field IRI names within its tree: its subpath, or, naming none, the workbench's own SmartObject `<Name>.ts`. */
 function entryOf(iri) {
 	return iri.model.subpath ?? `${iri.model.name}.ts`;
 }
 /**
-* The descriptor of what an oField IRI names within its tree: the descriptor it names, the one beside the file it names,
+* The descriptor of what a 0field IRI names within its tree: the descriptor it names, the one beside the file it names,
 * or, where it names a data file, that of the workbench's own SmartObject.
 */
 function descriptorOf(iri) {
@@ -2319,12 +2420,12 @@ function descriptorBeside(path) {
 */
 var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	/**
-	* The location an address names: an oField IRI as it stands, refused unless in canonical form, a path or a `file:` URL
+	* The location an address names: a 0field IRI as it stands, refused unless in canonical form, a path or a `file:` URL
 	* as its `file:` URL, a fragment dropped; no other scheme is read.
 	*/
 	location(address) {
 		if (address === "") throw new Error("an empty address names no model");
-		if (address.startsWith("ofield:")) {
+		if (address.startsWith("0field:")) {
 			const located = address.split("#")[0];
 			if (ReadOnlyNodeStorage.#npm(located) === void 0) this.#parsed(located);
 			return new OFieldIri(located).toString();
@@ -2345,7 +2446,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	}
 	/** {@link ReadOnlyNodeStorage.has}, answered at once. */
 	hasSync(location) {
-		if (!location.startsWith("ofield:")) return new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(location).path).exists;
+		if (!location.startsWith("0field:")) return new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(location).path).exists;
 		const built = this.#built(location);
 		if (built !== void 0) return built.path !== void 0 && built.files.has(built.path);
 		const npm = ReadOnlyNodeStorage.#npm(location);
@@ -2355,7 +2456,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 		return tree !== void 0 && subpath !== void 0 && tree.file(ReadOnlyNodeStorage.#noted(tree, address.ref, subpath)).exists;
 	}
 	/**
-	* Whether a location names a repository by its root — a `file:` URL, or an oField IRI naming no subpath whose tree is
+	* Whether a location names a repository by its root — a `file:` URL, or a 0field IRI naming no subpath whose tree is
 	* a git checkout; a tree in the stores holds no `.git`, whatever it commits, and is none.
 	*/
 	realizes(location) {
@@ -2375,7 +2476,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	}
 	#folder(location) {
 		let named;
-		if (location.startsWith("ofield:")) {
+		if (location.startsWith("0field:")) {
 			if (ReadOnlyNodeStorage.#npm(location) !== void 0 || new OFieldIri(location).model.source !== void 0) return void 0;
 			if (this.#parsed(location).subpath !== void 0) return void 0;
 			const tree = new NodeOFieldHook().find(location, this.model.main);
@@ -2393,9 +2494,9 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 		return `${location} lies in the repository at ${repository.path}, which is named by its root`;
 	}
 	/**
-	* The text at a location, read as UTF-8. An oField IRI names a file in the tree the {@link NodeOFieldHook} finds for
+	* The text at a location, read as UTF-8. A 0field IRI names a file in the tree the {@link NodeOFieldHook} finds for
 	* it from the started file's place: a tag or a sha in the stores, a branch in its repository. An npm package's,
-	* `ofield://npm/<name>@<ref>`, names instead the node describing a version, `npm/<name>/<version>.descriptor.jsonld`,
+	* `0field://npm/<name>@<ref>`, names instead the node describing a version, `npm/<name>/<version>.descriptor.jsonld`,
 	* beside the version folder its ref names among those the stores describe: exact, the highest within a range, the
 	* latest for none, as {@link Releases} reads a ref. A file of the package names none. A location in a workbench a
 	* build registered is the text that build carries there, refused where it carries none.
@@ -2413,7 +2514,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 		}
 		const file = this.#file(location);
 		if (!file.exists) {
-			const folder = location.startsWith("ofield:") ? void 0 : this.#folder(location);
+			const folder = location.startsWith("0field:") ? void 0 : this.#folder(location);
 			const repository = folder === void 0 ? void 0 : Workbench.above(folder);
 			throw new Error(repository === void 0 || repository.path === folder?.path ? `no model at ${location}` : this.#below(location, repository));
 		}
@@ -2426,7 +2527,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	}
 	/**
 	* The location of every text below an address, sorted: every name beginning with `.` skipped — a worktree's `.git`
-	* among them — and, in a tree, every name an oField IRI cannot hold as it stands, one with `#`, `%` or `?`. Below an
+	* among them — and, in a tree, every name a 0field IRI cannot hold as it stands, one with `#`, `%` or `?`. Below an
 	* address in a workbench a build registered, what that build carries there, refused where it carries nothing.
 	*/
 	async list(address) {
@@ -2446,7 +2547,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 				subpath: path
 			}).toString()).sort();
 		}
-		const { folder, at, held } = located.startsWith("ofield:") ? this.#oFieldFolder(located) : {
+		const { folder, at, held } = located.startsWith("0field:") ? this.#oFieldFolder(located) : {
 			folder: ReadOnlyNodeFolder.fromUrl(located),
 			at: (file) => ReadOnlyNodeFolder.urlOf(file),
 			held: () => true
@@ -2455,7 +2556,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 		return [...new Set([...stored(folder)].filter(held).map(at))].sort();
 	}
 	#built(location) {
-		if (!location.startsWith("ofield:")) return void 0;
+		if (!location.startsWith("0field:")) return void 0;
 		const built = BuiltWorkbench.of(location);
 		return built === void 0 ? void 0 : {
 			files: built.files,
@@ -2463,7 +2564,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 		};
 	}
 	#file(location) {
-		if (!location.startsWith("ofield:")) return new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(location).path);
+		if (!location.startsWith("0field:")) return new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(location).path);
 		const npm = ReadOnlyNodeStorage.#npm(location);
 		if (npm !== void 0) {
 			const described = this.#described(npm);
@@ -2471,7 +2572,7 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 			return described;
 		}
 		const { tree, subpath } = this.#tree(location);
-		if (subpath === void 0) throw new Error(`an oField URI names a model by its subpath: ${location}`);
+		if (subpath === void 0) throw new Error(`a 0field URI names a model by its subpath: ${location}`);
 		return tree.file(subpath);
 	}
 	#oFieldFolder(location) {
@@ -2720,7 +2821,7 @@ var JsonLd = class JsonLd extends TypedSmartObject {
 	*
 	* A node is one JSON object, nesting at most {@link JsonLd.depth} deep. It keeps its `@id`, or `location` where it
 	* names none, and every id it names is made absolute against `location` — JSON-LD's own base — one naming its
-	* scheme taken as it stands, but for an oField IRI naming no ref of the same SmartObject as a tree read at a ref that
+	* scheme taken as it stands, but for a 0field IRI naming no ref of the same SmartObject as a tree read at a ref that
 	* pins it — a sha, a version, a range — which names that tree, its context and its type among them, where at a head
 	* — no ref, `latest`, a branch, a data ref — it stands; a `file:` id is refused in a node not read from a file, so what a tree holds cannot read
 	* this host's disk. Its links become the relations' data: `{"@id"}` a Relation's `{"relation"}`, a plain array of
@@ -2733,14 +2834,12 @@ var JsonLd = class JsonLd extends TypedSmartObject {
 	* as the links it names — a string a Relation's, an array of strings under `@set` a RelationSet's, under `@list` a
 	* RelationList's, an object of strings under `@index` a RelationMap's, an empty object an empty one — whatever shape it has otherwise reads as
 	* above. A node of type Workbench keeps its inline `@context` in its model, as `@context`: the workbench carries its own.
-	* A context at a root's `corpus.jsonld` or `context.jsonld`, the names of its `workbench.jsonld` before, is refused;
-	* so is an `@id`, `@type` or `@context` of the scheme `oasis:`, the one before `ofield:`, naming `ofield://`.
+	* A context at a root's `corpus.jsonld` or `context.jsonld`, the names of its `workbench.jsonld` before, is refused.
 	*/
 	async read(text, location, context) {
 		const node = object(parsed(text, location), `a node is a JSON object: ${location}`);
 		if (nesting(node) > JsonLd.depth) throw new Error(`a node nests at most ${JsonLd.depth} deep: ${location}`);
 		const { "@context": held, "@type": type, "@id": own, ...data } = node;
-		if (typeof own === "string") OFieldIri.refuseRetired(own);
 		const id = own === void 0 ? location : absolute(own, location);
 		const dictionary = await this.#dictionary(held, location, context);
 		const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, coerced(dictionary.terms.get(key), value, location) ?? this.#data(value, location)]));
@@ -2773,7 +2872,7 @@ var JsonLd = class JsonLd extends TypedSmartObject {
 	* container its relation takes — none for a Relation, `@set`, `@list`, `@index` — is written as plain strings, an oField
 	* id of the node's own SmartObject and ref relative to `location`.
 	*
-	* A type that is a term at the root of a workbench — `ofield://<namespace>/<Name>/<Term>` — or lies in a folder of it,
+	* A type that is a term at the root of a workbench — `0field://<namespace>/<Name>/<Term>` — or lies in a folder of it,
 	* each segment a term, names that workbench's `workbench.jsonld`, the dictionary of its words, and is written in them where
 	* that dictionary is given, a type in a folder by its term only where the dictionary defines it as that type, as
 	* {@link JsonLd.dictionary} loads it: each field as a workbench's own is. One pinned to a ref — a sha, a version, a
@@ -2984,7 +3083,7 @@ function object(value, refusal) {
 function absolute(reference, location) {
 	if (typeof reference !== "string") throw new Error(`an @id is a string: ${JSON.stringify(reference)}, in ${location}`);
 	let id;
-	if (/^[A-Za-z][A-Za-z\d+.-]*:/.test(reference)) id = reference.split("#")[0];
+	if (OFieldIri.isAbsolute(reference)) id = reference.split("#")[0];
 	else {
 		const base = OFieldIri.of(location);
 		try {
@@ -3071,7 +3170,7 @@ function isIndexed(value) {
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeInstaller.ts
 /**
-* Purpose: put what a start lacks into this host's stores, the seed holding
+* Purpose: put what a start lacks into this host's seedbank, the seed holding
 * no installer of its own.
 *
 * Intention: fetches the installer its model names — Core's, as
@@ -3084,29 +3183,36 @@ var NodeInstaller = class NodeInstaller extends TypedSmartObject {
 	/** Core's installer, the one the seed fills the stores through. */
 	static core = new NodeInstaller({
 		repository: "https://github.com/metatrom-ag/Core",
-		installation: "ofield://metatrom-ag/Core/habitats/node/installing/Installation",
-		program: "habitats/node/installing/Installation.ts"
+		installation: "0field://metatrom-ag/Core/habitats/node/installing/Installation",
+		program: "habitats/node/installing/Installation.ts",
+		lowSpeedTime: 60,
+		timeout: 600
 	});
 	/**
-	* Installs what the oField IRIs name into this host's stores, then follows the descriptors `followed` answers once
+	* Installs what the 0field IRIs name into this host's stores, then follows the descriptors `followed` answers once
 	* they are installed, installing what those use: the installer's latest release, cloned shallow into a temporary
 	* folder removed afterwards, run under `node` from the PATH — Deno's own runtime under Deno — once with the IRIs and
 	* once more with the descriptors `followed` answers, where it answers any, speaking on standard error; refused,
 	* naming why, where git lists or clones nothing, the repository names no release, `node` does not start, or the
-	* installer fails.
+	* installer fails; and refused, naming what it waited for, where git moves less than a kilobyte a second over HTTP(S)
+	* for `lowSpeedTime` seconds while it lists or clones, or a run of the installer takes longer than `timeout`
+	* seconds, the installer then killed.
 	*/
 	install(iris, followed) {
 		const { execFileSync, spawnSync } = process.getBuiltinModule("node:child_process");
 		const { mkdtempSync, rmSync, writeFileSync } = process.getBuiltinModule("node:fs");
 		const { tmpdir } = process.getBuiltinModule("node:os");
-		const { repository, installation, program } = this.model;
+		const { repository, installation, program, lowSpeedTime, timeout } = this.model;
 		const lacking = `the stores lack ${iris.join(", ")}`;
+		const environment = {
+			...process.env,
+			GIT_TERMINAL_PROMPT: "0",
+			GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+			GIT_HTTP_LOW_SPEED_TIME: `${lowSpeedTime}`
+		};
 		const git = (args) => execFileSync("git", args, {
 			encoding: "utf8",
-			env: {
-				...process.env,
-				GIT_TERMINAL_PROMPT: "0"
-			},
+			env: environment,
 			stdio: [
 				"ignore",
 				"pipe",
@@ -3127,7 +3233,7 @@ var NodeInstaller = class NodeInstaller extends TypedSmartObject {
 		const tag = new Releases(listed.split("\n").flatMap((line) => /\trefs\/tags\/(.+)$/.exec(line)?.[1] ?? [])).latest;
 		if (tag === void 0) throw new Error(`${lacking}, and ${repository} names no release to fill them with`);
 		console.error(`${lacking}, so the installer of ${repository} at ${tag} fills them; that takes about a minute`);
-		const folder = mkdtempSync(`${tmpdir()}/ofield-fill-`);
+		const folder = mkdtempSync(`${tmpdir()}/0field-fill-`);
 		try {
 			try {
 				git([
@@ -3148,11 +3254,16 @@ var NodeInstaller = class NodeInstaller extends TypedSmartObject {
 					"@type": installation,
 					...model
 				}));
-				const ran = spawnSync("node", [`${folder}/installer/${program}`, `${folder}/fill.json`], { stdio: [
-					"ignore",
-					2,
-					2
-				] });
+				const ran = spawnSync("node", [`${folder}/installer/${program}`, `${folder}/fill.json`], {
+					stdio: [
+						"ignore",
+						2,
+						2
+					],
+					timeout: timeout * 1e3,
+					killSignal: "SIGKILL"
+				});
+				if (ran.error?.code === "ETIMEDOUT") throw new Error(`${lacking}, and the installer of ${repository} at ${tag} ran longer than the ${timeout} seconds it may and was killed, having filled them only as far as it says above`, { cause: ran.error });
 				if (ran.error !== void 0) throw new Error(`${lacking}, and node could not be started to fill them: ${ran.error.message}`, { cause: ran.error });
 				if (ran.status !== 0) throw new Error(`${lacking}, and the installer of ${repository} at ${tag} exits ${ran.status}, having filled them only as far as it says above`);
 			};
@@ -3312,7 +3423,7 @@ var NodeKernel = class NodeKernel extends TypedSmartObject {
 		return (await import(__rewriteRelativeImportExtension$1(url))).default;
 	}
 	/**
-	* Fills, through {@link NodeInstaller.core}, every release the model at the address names by an oField IRI
+	* Fills, through {@link NodeInstaller.core}, every release the model at the address names by a 0field IRI
 	* and no store or working tree holds — its `@context`, its `@type` and each `{"@id"}` it references — and every
 	* release those use, as the `uses` and `realizes` of the descriptors the stores hold say, all the way down; a plain
 	* string is data and fills nothing, and its own `@id`, an npm package, a branch and a data ref — what no installer
@@ -3321,7 +3432,9 @@ var NodeKernel = class NodeKernel extends TypedSmartObject {
 	* it fills, the same way, what the descriptor beside that module uses and realizes, a relative path read within the
 	* folder of the nearest `workbench.jsonld` above it, or its own folder where none is. Nothing
 	* where each is held, or where no model or descriptor is there; refused, naming the file, where a descriptor it reads
-	* is no JSON object. What a build registered through {@link BuiltWorkbench.use} counts as held.
+	* is no JSON object. What a build registered through {@link BuiltWorkbench.use} counts as held, and so does the tree a
+	* program mounted through `MountedWorkbench.use`, which the {@link NodeOFieldHook} finds for an IRI naming it with no
+	* ref.
 	*/
 	async fill(address) {
 		const module = address.startsWith("file:") && descriptorBeside(address) !== void 0 ? ReadOnlyNodeFolder.fromUrl(address) : void 0;
@@ -3444,7 +3557,7 @@ var BunKernel = class BunKernel extends NodeKernel {
 	}
 	/**
 	* Carries the chain in Bun's runtime plugins, once per process, after adding the hooks the NodeKernel adds. Bun
-	* reads `ofield:…` as the namespace `0field`, and runs a plugin only for namespaces it was told of — so each scheme a
+	* reads `0field:…` as the namespace `0field`, and runs a plugin only for namespaces it was told of — so each scheme a
 	* hook names gets a plugin of its own, also when the hook arrives after the start. A hook's `file:` URL is loaded by
 	* Bun itself; any other URL lives in this kernel's namespace, where only the hooks load it. Bun's `onLoad` cannot
 	* pass a request on, so a hook that only observes is asked through {@link ModuleHookChain.observe}. A stored npm
@@ -3673,7 +3786,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 	async restore(address, vocabulary) {
 		const host = await this.#host;
 		const storage = host.storage(this.#place);
-		const location = located(storage, address);
+		const location = storage.location(address);
 		const restored = await this.#once(location, async () => {
 			if (storage.realizes(location)) {
 				if (vocabulary !== void 0) throw new Error(`${location} is what this host realizes, no term of ${vocabulary}`);
@@ -3697,7 +3810,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 	*/
 	async reread(address) {
 		const storage = (await this.#host).storage(this.#place);
-		const location = located(storage, address);
+		const location = storage.location(address);
 		const held = await this.#instances.get(location)?.catch(() => void 0);
 		if (held === void 0 || this.#realizing.has(held)) return;
 		const { type, model } = await this.#read(storage, location, true);
@@ -3725,20 +3838,21 @@ var Persistence = class Persistence extends TypedSmartObject {
 	*/
 	async typeAt(address) {
 		const storage = (await this.#host).storage(this.#place);
-		const location = located(storage, address);
+		const location = storage.location(address);
 		if (storage.realizes(location)) return void 0;
 		return (await this.#read(storage, location)).type;
 	}
 	/** Whether anything is stored at an address — nothing where the place it names is not on this host; refused where it names no place. */
 	async has(address) {
 		const storage = (await this.#host).storage(this.#place);
-		const location = located(storage, address);
+		const location = storage.location(address);
 		return await storage.has(location) || storage.realizes(location);
 	}
 	/**
 	* Stores SmartObjects at their `@id`s in one put, with every SmartObject held here that a relation of theirs names
 	* and the storage lacks — so SmartObjects new together, a cycle among them, are stored together. A SmartObject
-	* given with its type is put as that type; one alone, as it was restored or put before. It replaces only what this
+	* given with its type is put as that type; one alone, as it was restored or put before, and a new one as the
+	* `static type` its own class declares, one it inherits left out. It replaces only what this
 	* persistence read or wrote there. Refused, nothing written, where one names no `@id` of its own location or no
 	* type, would not restore as it is put, would take a place this persistence did not read or write, relates to a
 	* place written here that holds nothing and nothing held, or is — or claims the `@id` of — what the storage
@@ -3761,7 +3875,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 			if (written.has(location)) continue;
 			const model = object.model;
 			const id = model["@id"];
-			const type = named ?? this.#types.get(object);
+			const type = named ?? this.#types.get(object) ?? typeOfClass(object);
 			if (type === void 0) throw new Error(`a ${object.constructor.name} is put with its type the first time: ${id}`);
 			const text = this.#format.write(model, type, location, await this.#format.dictionary(model, type, location, contextOf(storage)));
 			await this.#readsBack(storage, text, location, type, model);
@@ -3785,7 +3899,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 		const id = object.model["@id"];
 		if (typeof id !== "string" || id === "") throw new Error(`a SmartObject is stored at its @id, and this ${object.constructor.name} names none`);
 		if (this.#realizing.has(object)) throw new Error(`${id} is a ${object.constructor.name} this host realizes, so it is never put`);
-		const root = located(storage, id);
+		const root = storage.location(id);
 		if (storage.realizes(root)) throw new Error(`${id} names what this host realizes, so nothing is put there`);
 		const location = object instanceof Workbench ? storage.location(Workbench.stored(id)) : root;
 		const known = this.#places.get(object);
@@ -3821,7 +3935,6 @@ var Persistence = class Persistence extends TypedSmartObject {
 	/** Every SmartObject stored below an address, created as it is reached, each once; refused as {@link Persistence.restore} refuses. */
 	async *all(address, vocabulary) {
 		const storage = (await this.#host).storage(this.#place);
-		OFieldIri.refuseRetired(address);
 		for (const location of await storage.list(address)) yield await this.restore(location, vocabulary);
 	}
 	#writableAt(storage, writable, related) {
@@ -3871,12 +3984,11 @@ function same(a, b) {
 	const keys = Object.keys(a);
 	return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
-function located(storage, address) {
-	OFieldIri.refuseRetired(address);
-	return storage.location(address);
-}
 function contextOf(storage) {
 	return async (address) => storage.get(storage.location(address));
+}
+function typeOfClass(object) {
+	return Object.hasOwn(object.constructor, "type") ? object.constructor.type : void 0;
 }
 function termOf(type, vocabulary, location) {
 	if (vocabulary === void 0) return;
@@ -4117,10 +4229,10 @@ var OField = class OField extends TypedSmartObject {
 	}
 	/**
 	* Runs one more program in the running kernel, beside every other, once the kernel has started, and hands it out as
-	* it begins; its {@link Program.finished} settles once its start has finished. The address is a URL, an oField IRI
+	* it begins; its {@link Program.finished} settles once its start has finished. The address is a URL, a 0field IRI
 	* resolved from the started file's place as its imports are, or a path read from that place; a test file, or an
 	* address or a view on a data ref, is refused before anything begins, naming it. The program is the model its
-	* file names by a default export that is a `URL`, restored through {@link persistence}, hearing every word; or the
+	* file names by a default export that is a `URL` or a 0field IRI string, restored through {@link persistence}, hearing every word; or the
 	* file's default export, a {@link SmartObject} class created without arguments, or, where the first word is a
 	* model's address, that model restored through {@link persistence} where it is the exported class's and refused
 	* otherwise, hearing the words after it. Where the file lacks such an export, the starter's error names the file.
@@ -4140,7 +4252,6 @@ var OField = class OField extends TypedSmartObject {
 			...attach === void 0 ? {} : { attach },
 			...view === void 0 ? {} : { view: kernel.hooks.locate(view, kernel.anchor()) }
 		});
-		await kernel.fill(program.model.address);
 		await this.#begin(program, () => {});
 		return program;
 	}
@@ -4180,15 +4291,17 @@ var OField = class OField extends TypedSmartObject {
 	}
 	async #begin(program, hear) {
 		const { address, words: said } = program.model;
+		await (await loaded.promise).fill(address);
 		const exported = (await import(__rewriteRelativeImportExtension(address))).default;
 		const lacks = (fault) => /* @__PURE__ */ new Error(`${fault}: ${address}`);
 		let started;
 		let heard;
-		if (exported instanceof URL) {
+		const named = exported instanceof URL ? exported.href : typeof exported === "string" && OFieldIri.of(exported) ? exported : void 0;
+		if (named !== void 0) {
 			heard = said;
 			hear(heard);
-			await (await loaded.promise).fill(exported.href);
-			started = await persistence.restore(exported.href);
+			await (await loaded.promise).fill(named);
+			started = await persistence.restore(named);
 		} else {
 			const [model, ...after] = said;
 			heard = after;
@@ -4247,7 +4360,7 @@ const heard = Promise.withResolvers();
 loaded.promise.catch((error) => heard.reject(error));
 /**
 * The realm's one {@link Persistence}, over the kernel once it loads; every relation restores by it. An address is
-* an oField IRI, a path or a URL — in a process a `file:` URL, in a tab one it fetches.
+* a 0field IRI, a path or a URL — in a process a `file:` URL, in a tab one it fetches.
 */
 const persistence = new Persistence(loaded.promise);
 Relation.use(persistence);
@@ -4271,4 +4384,4 @@ const oField = new OField();
 /** The kernel, once each program the realm was started with has finished its start; never awaited here, as a service worker forbids top-level await. */
 const started = oField.start().then(() => loaded.promise);
 //#endregion
-export { BuiltWorkbench, Entry, GitNotes, ModuleHookChain, NodeStores, OField, OFieldIri, Persistence, Program, ReadOnlyGitFolder, ReadOnlyNodeFile, ReadOnlyNodeFolder, ReadOnlyNodeStorage, Relation, RelationList, RelationMap, RelationSet, Releases, RootedTreeNode, TypedSmartObject as SmartObject, StringMap, TypedView as View, Workbench, hooks, isFile, isFolder, oField, persistence, started, words };
+export { BuiltWorkbench, Entry, GitNotes, ModuleHookChain, MountedWorkbench, NodeStores, OField, OFieldIri, Persistence, Program, ReadOnlyGitFolder, ReadOnlyNodeFile, ReadOnlyNodeFolder, ReadOnlyNodeStorage, Relation, RelationList, RelationMap, RelationSet, Releases, RootedTreeNode, TypedSmartObject as SmartObject, StringMap, TypedView as View, Workbench, hooks, isFile, isFolder, oField, persistence, started, words };

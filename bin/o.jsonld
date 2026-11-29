@@ -1,6 +1,6 @@
 {
-  "@context": "ofield://metatrom-ag/Cli/workbench.jsonld",
+  "@context": "0field://metatrom-ag/Cli/workbench.jsonld",
   "@type": "Cli",
   "bin": "o",
-  "root": { "@id": "ofield://metatrom-ag/0field@v0.19.2:Launcher" }
+  "root": { "@id": "0field://metatrom-ag/0field@v0.20.0:Launcher" }
 }

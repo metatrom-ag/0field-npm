@@ -1,4 +1,4 @@
 {
-  "@context": "ofield://metatrom-ag/0field/workbench.jsonld",
+  "@context": "0field://metatrom-ag/0field/workbench.jsonld",
   "@type": "Launcher"
 }
