@@ -4066,7 +4066,7 @@ const TypedView = class View extends TypedSmartObject {
 		return typeof first === "object" && "relation" in first ? new Relation(first, type, view).get() : void 0;
 	}
 	/** The method a view's description offers under a `name`: its own, or the shown object's it passes through; none where it offers none. */
-	static async offered(view, name) {
+	static async methodOf(view, name) {
 		const member = view.members.find((each) => each.name === name);
 		if (member?.kind === "method") return member;
 		return (await View.shownBy(view))?.methodOf(name);
