@@ -36,6 +36,14 @@ const TypedSmartObject = class SmartObject extends Substrate {
 	static get Class() {
 		return this;
 	}
+	/**
+	* Whether `value` is a class whose instances are SmartObjects: a function whose prototype is a SmartObject.
+	* SmartObject itself is none, as its own prototype is no SmartObject. The predicate narrows to Function to preserve the
+	* callers' dynamic instanceof checks.
+	*/
+	static isClass(value) {
+		return typeof value === "function" && value.prototype instanceof SmartObject;
+	}
 	/** Has `by` observe each change to `object`'s model, for as long as anything else holds `by`; a view calls it as it shows `object`. */
 	static observe(object, by) {
 		object.#observers.add(new WeakRef(by));
@@ -852,6 +860,17 @@ var Workbench = class Workbench extends GitRepository {
 		if (!Array.isArray(hooks) || !hooks.every((hook) => typeof hook === "string")) throw new Error(`hooks is a list of module addresses: ${this.folder.file("workbench.jsonld").path}`);
 		return hooks;
 	}
+	/**
+	* How every program in a process started from its tree reports a failed start or stop: as its model names it, otherwise as its root's
+	* `workbench.jsonld` does; `causes` where neither names it. Refused, naming the value and the file, where it is
+	* neither `causes` nor `stacks`.
+	*/
+	get failures() {
+		const failures = this.model.failures ?? this.#node?.failures;
+		if (failures === void 0) return "causes";
+		if (failures !== "causes" && failures !== "stacks") throw new Error(`failures is "causes" or "stacks", not ${JSON.stringify(failures)}: ${this.folder.file("workbench.jsonld").path}`);
+		return failures;
+	}
 	get #node() {
 		const file = this.folder.file("workbench.jsonld");
 		return file.exists ? file.readJsonObject() : void 0;
@@ -1397,7 +1416,7 @@ var BrowserKernel = class BrowserKernel extends TypedSmartObject {
 	*/
 	async classOf(type, place) {
 		const created = (await import(__rewriteRelativeImportExtension$2(this.hooks.moduleOf(type, this.anchor(place))))).default;
-		if (typeof created === "function" && created.prototype instanceof TypedSmartObject) await this.#record(type, created, place);
+		if (TypedSmartObject.isClass(created)) await this.#record(type, created, place);
 		return created;
 	}
 	/** Fills nothing: a tab keeps no store, and reads what its server serves. */
@@ -3962,7 +3981,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 		} catch (error) {
 			throw new Error(`no module for the type ${type}, of ${id}`, { cause: error });
 		}
-		if (typeof created !== "function" || !(created.prototype instanceof TypedSmartObject)) throw new Error(`${type}.ts exports no SmartObject by default, for ${id}`);
+		if (!TypedSmartObject.isClass(created)) throw new Error(`${type}.ts exports no SmartObject by default, for ${id}`);
 		let restored;
 		try {
 			restored = new created(model);
@@ -4202,6 +4221,8 @@ var __rewriteRelativeImportExtension = function(path, preserveJsx) {
 */
 var OField = class OField extends TypedSmartObject {
 	#programs = /* @__PURE__ */ new Set();
+	#told = /* @__PURE__ */ new WeakSet();
+	#failures = "causes";
 	/**
 	* Starts the kernel of this habitat — any other environment is named as not implemented yet — then each program the
 	* realm was started with, in order, as {@link OField.run} runs one, the first hearing the words {@link words}
@@ -4223,9 +4244,23 @@ var OField = class OField extends TypedSmartObject {
 		const [first] = programs;
 		if (first === void 0) return heard.resolve([]);
 		if (OField.#isTest(first.model.address)) return heard.resolve(first.model.words);
-		await OField.#useHooks(first.model.address, kernel.hooks);
-		for (const program of programs) await this.#begin(program, program === first ? heard.resolve : () => {});
-		await Promise.all(programs.map((program) => program.finished));
+		try {
+			const workbench = OField.#workbenchOf(first.model.address);
+			if (workbench !== void 0) {
+				this.#failures = workbench.failures;
+				await OField.#useHooks(workbench, kernel.hooks);
+			}
+		} catch (error) {
+			return this.#fail(error);
+		}
+		const begun = [];
+		for (const program of programs) try {
+			await this.#begin(program, program === first ? heard.resolve : () => {});
+			begun.push(program.finished);
+		} catch (error) {
+			this.#fail(error);
+		}
+		await Promise.allSettled(begun);
 	}
 	/**
 	* Runs one more program in the running kernel, beside every other, once the kernel has started, and hands it out as
@@ -4241,7 +4276,8 @@ var OField = class OField extends TypedSmartObject {
 	* default export, created without arguments, refused, naming the file, where it exports no View; a View shows as
 	* itself. Before it imports the file, it fills the stores with what the descriptor beside that file uses, and before
 	* it restores a model, with what the model names, as {@link Manu.fill} fills them — through GitHub where a
-	* store lacks one.
+	* store lacks one. Where its start fails, the 0field reports it as it reports a started program's, and fails the
+	* process, whether or not the caller awaits {@link Program.finished} and handles the failure.
 	*/
 	async run(address, { words = [], attach, view } = {}) {
 		const kernel = await loaded.promise;
@@ -4274,10 +4310,11 @@ var OField = class OField extends TypedSmartObject {
 		view.show(started);
 		return view;
 	}
-	static async #useHooks(address, chain) {
-		if (!address.startsWith("file:")) return;
-		const workbench = Workbench.above(ReadOnlyNodeFolder.fromUrl(address).parent);
-		if (workbench === void 0) return;
+	static #workbenchOf(address) {
+		if (!address.startsWith("file:")) return void 0;
+		return Workbench.above(ReadOnlyNodeFolder.fromUrl(address).parent);
+	}
+	static async #useHooks(workbench, chain) {
 		const root = `${ReadOnlyNodeFolder.urlOf(ReadOnlyNodeFolder.native(workbench.path))}/`;
 		for (const hook of workbench.hooks) try {
 			const { default: Hook } = await import(__rewriteRelativeImportExtension(chain.locate(hook, root)));
@@ -4306,7 +4343,7 @@ var OField = class OField extends TypedSmartObject {
 			const [model, ...after] = said;
 			heard = after;
 			hear(heard);
-			if (typeof exported !== "function" || !(exported.prototype instanceof TypedSmartObject)) throw lacks("the started file exports no SmartObject by default");
+			if (!TypedSmartObject.isClass(exported)) throw lacks("the started file exports no SmartObject by default");
 			if (model === void 0 && exported.length > 0) throw lacks("the SmartObject it exports needs arguments to be created");
 			if (model !== void 0) await (await loaded.promise).fill(model);
 			started = model === void 0 ? new exported() : await persistence.restore(model);
@@ -4320,6 +4357,21 @@ var OField = class OField extends TypedSmartObject {
 		if (this.#programs.size === 0) this.#listen();
 		this.#programs.add(program);
 		program.begin(started, heard);
+		program.finished.catch((error) => this.#fail(error));
+	}
+	#fail(error) {
+		if (typeof error === "object" && error !== null) {
+			if (this.#told.has(error)) return;
+			this.#told.add(error);
+		}
+		this.#say(error);
+		const process = globalThis.process;
+		if (process !== void 0) process.exitCode = 1;
+	}
+	#say(error) {
+		if (globalThis.process === void 0 || this.#failures === "stacks") return console.error(error);
+		console.error(error instanceof Error ? error.message : error);
+		for (let cause = error instanceof Error ? error.cause : void 0; cause !== void 0; cause = cause instanceof Error ? cause.cause : void 0) console.error("caused by:", cause instanceof Error ? cause.message : cause);
 	}
 	#listen() {
 		const process = globalThis.process;
@@ -4332,7 +4384,7 @@ var OField = class OField extends TypedSmartObject {
 				try {
 					await program.stop();
 				} catch (error) {
-					console.error(error);
+					this.#say(error);
 				}
 			}));
 			process.exit(code);
