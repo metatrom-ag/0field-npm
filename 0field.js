@@ -2652,6 +2652,36 @@ function* stored(folder) {
 	else yield entry;
 }
 //#endregion
+//#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeReleaseHook.ts
+/**
+* Purpose: run every SmartObject of a process on the one 0field that
+* started it.
+*
+* Intention: realizes {@link ModuleHook} over this host's disk, for the
+* 0field a SmartObject carries as released.
+*/
+var NodeReleaseHook = class NodeReleaseHook extends TypedSmartObject {
+	/** The first line of a released 0field. */
+	static banner = "// @ts-self-types=\"./0field.d.ts\"";
+	name = "0field";
+	/**
+	* The running 0field its model names, for a carried release a file on disk imports: a `0field.js` whose
+	* first line is the {@link NodeReleaseHook.banner}, ended by LF or CRLF and after a byte order mark a checkout
+	* may write. So both extend the same SmartObject and nothing starts twice. Any other file of that name is no
+	* release, and passes on.
+	*/
+	resolve(specifier, parentURL) {
+		if (!/^(\.{0,2}\/|file:)/.test(specifier) || !specifier.endsWith("/0field.js")) return void 0;
+		if (!parentURL?.startsWith("file:")) return void 0;
+		const url = new URL(specifier, parentURL).href;
+		if (url === this.model.running) return void 0;
+		const release = new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(url).path);
+		if (!release.exists) return void 0;
+		const head = new TextDecoder().decode(release.head(NodeReleaseHook.banner.length + 5));
+		return /^\uFEFF?(.*?)\r?\n/.exec(head)?.[1] === NodeReleaseHook.banner ? this.model.running : void 0;
+	}
+};
+//#endregion
 //#region dependencies/metatrom-ag/Manu/main/common/persistence/relations/Arcs.ts
 /**
 * Purpose: lead from one SmartObject to SmartObjects of one class, by the
@@ -3298,35 +3328,130 @@ var NodeInstaller = class NodeInstaller extends TypedSmartObject {
 	}
 };
 //#endregion
-//#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeReleaseHook.ts
+//#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/SeedbankFill.ts
 /**
-* Purpose: run every SmartObject of a process on the one 0field that
-* started it.
+* Purpose: one fill of the seedbank lays out every release an address
+* needs and no store holds, before that address is read.
 *
-* Intention: realizes {@link ModuleHook} over this host's disk, for the
-* 0field a SmartObject carries as released.
+* Intention: made by {@link NodeKernel}'s `fill`, which says what it
+* fills. It asks {@link NodeInstaller.core} for what lacks, following the
+* descriptors the stores hold; it finds trees through a
+* {@link NodeOFieldHook}, reads the model through the kernel's
+* {@link ReadOnlyNodeStorage}, counts what a
+* {@link BuiltWorkbench} carries as held, and leaves to the
+* {@link Workbench} holding the model the refs of its own repository.
 */
-var NodeReleaseHook = class NodeReleaseHook extends TypedSmartObject {
-	/** The first line of a released 0field. */
-	static banner = "// @ts-self-types=\"./0field.d.ts\"";
-	name = "0field";
-	/**
-	* The running 0field its model names, for a carried release a file on disk imports: a `0field.js` whose
-	* first line is the {@link NodeReleaseHook.banner}, ended by LF or CRLF and after a byte order mark a checkout
-	* may write. So both extend the same SmartObject and nothing starts twice. Any other file of that name is no
-	* release, and passes on.
-	*/
-	resolve(specifier, parentURL) {
-		if (!/^(\.{0,2}\/|file:)/.test(specifier) || !specifier.endsWith("/0field.js")) return void 0;
-		if (!parentURL?.startsWith("file:")) return void 0;
-		const url = new URL(specifier, parentURL).href;
-		if (url === this.model.running) return void 0;
-		const release = new ReadOnlyNodeFile(ReadOnlyNodeFolder.fromUrl(url).path);
-		if (!release.exists) return void 0;
-		const head = new TextDecoder().decode(release.head(NodeReleaseHook.banner.length + 5));
-		return /^\uFEFF?(.*?)\r?\n/.exec(head)?.[1] === NodeReleaseHook.banner ? this.model.running : void 0;
+var SeedbankFill = class {
+	#address;
+	#anchor;
+	#storage;
+	#module;
+	#beside;
+	#holder;
+	#oField = new NodeOFieldHook({});
+	#lacking = /* @__PURE__ */ new Set();
+	#named = [];
+	#read = /* @__PURE__ */ new Set();
+	/** A fill of what the address needs, its 0field IRIs found from the anchor and its model read through the storage. */
+	constructor(address, anchor, storage) {
+		this.#address = address;
+		this.#anchor = anchor;
+		this.#storage = storage;
+		this.#module = address.startsWith("file:") && descriptorBeside(address) !== void 0 ? ReadOnlyNodeFolder.fromUrl(address) : void 0;
+		this.#beside = this.#module?.parent?.file(descriptorBeside(this.#module.name));
+	}
+	/** Fills the stores as {@link NodeKernel}'s `fill` promises, for the address it was made with. */
+	async layOut() {
+		this.#take(this.#address);
+		this.#named.forEach((each) => this.#reach(each));
+		this.#install();
+		let node;
+		if (this.#module === void 0) {
+			const storage = this.#storage;
+			const location = storage.location(this.#address);
+			if (!await storage.has(location)) return;
+			this.#holder = Workbench.above(location.startsWith("file:") ? ReadOnlyNodeFolder.fromUrl(location).parent : this.#oField.find(location, this.#anchor));
+			try {
+				node = JSON.parse(await storage.get(location));
+			} catch {
+				return;
+			}
+		}
+		if (typeof node === "object" && node !== null && !Array.isArray(node)) {
+			const { "@id": _id, "@context": context, "@type": type, ...rest } = node;
+			[context, type].flat().forEach((each) => this.#take(each));
+			this.#reference(rest, 0);
+		}
+		this.#named.forEach((each) => this.#reach(each));
+		if (this.#module?.parent !== void 0 && this.#beside !== void 0) {
+			const folder = this.#module.parent;
+			this.#follow(this.#beside, [folder, ...folder.ancestors].find((entry) => isFolder(entry) && entry.file("workbench.jsonld").exists) ?? folder);
+		}
+		this.#install();
+	}
+	#find(iri) {
+		try {
+			return this.#oField.find(iri, this.#anchor);
+		} catch {
+			return null;
+		}
+	}
+	#take(value) {
+		const iri = typeof value === "string" ? OFieldIri.of(value) : void 0;
+		const ref = iri?.model.ref;
+		if (iri !== void 0 && iri.model.namespace !== "npm" && (ref === void 0 || ref === "latest" || OFieldIri.isPinned(ref))) this.#named.push(iri);
+	}
+	#reference(value, depth) {
+		if (depth > JsonLd.depth) return;
+		if (Array.isArray(value)) value.forEach((each) => this.#reference(each, depth + 1));
+		else if (typeof value === "object" && value !== null) {
+			const { "@id": id, ...rest } = value;
+			const link = typeof id === "string" ? OFieldIri.of(id) : void 0;
+			if (link?.model.ref === void 0 || this.#holder?.names(`${link.model.namespace}/${link.model.name}`) !== true) this.#take(id);
+			Object.values(rest).forEach((each) => this.#reference(each, depth + 1));
+		}
+	}
+	#follow(descriptor, tree) {
+		if (this.#read.has(descriptor.path) || !descriptor.exists) return;
+		this.#read.add(descriptor.path);
+		const { uses, realizes } = descriptor.readJsonObject();
+		for (const related of [uses, realizes].flatMap((list) => Array.isArray(list) ? list : [])) {
+			if (typeof related !== "string") continue;
+			const iri = OFieldIri.of(related);
+			if (iri === void 0) this.#follow(tree.file(within(tree, descriptor, related)), tree);
+			else this.#reach(iri);
+		}
+	}
+	#reach(iri) {
+		if (iri.model.namespace === "npm" || BuiltWorkbench.of(iri.toString()) !== void 0) return;
+		const tree = this.#find(iri.toString());
+		if (tree === null) return;
+		if (tree === void 0) {
+			const { subpath: _subpath, ...release } = iri.model;
+			this.#lacking.add(new OFieldIri(release).toString());
+		} else this.#follow(tree.file(descriptorOf(iri)), tree);
+	}
+	#install() {
+		if (this.#lacking.size === 0) return;
+		NodeInstaller.core.install([...this.#lacking], () => [...this.#beside?.exists ? [this.#beside.path] : [], ...this.#named.flatMap((iri) => {
+			const tree = this.#find(iri.toString());
+			const descriptor = tree ? tree.file(descriptorOf(iri)) : void 0;
+			return descriptor?.exists ? [descriptor.path] : [];
+		})]);
+		this.#lacking.clear();
 	}
 };
+function within(tree, descriptor, related) {
+	const refused = (cause) => new Error(`${descriptor.path} names ${related}, which is no path within ${tree.path}`, { cause });
+	let path;
+	try {
+		path = ReadOnlyNodeFolder.fromUrl(new URL(related, ReadOnlyNodeFolder.urlOf(descriptor)).href).path;
+	} catch (cause) {
+		throw refused(cause);
+	}
+	if (!path.startsWith(`${tree.path}/`)) throw refused();
+	return path.slice(tree.path.length + 1);
+}
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeKernel.ts
 var __rewriteRelativeImportExtension$1 = function(path, preserveJsx) {
@@ -3342,10 +3467,8 @@ var __rewriteRelativeImportExtension$1 = function(path, preserveJsx) {
 * realizes too from 2.8, carrying its {@link ModuleHookChain} there: the
 * {@link NodeReleaseHook}, {@link NodeOFieldHook} and {@link NodeNpmHook}.
 * Its storage, which a Persistence reads, is a {@link ReadOnlyNodeStorage};
-* what a model names and no store holds, or what that uses, the
-* {@link NodeOFieldHook} asked, it fills through {@link NodeInstaller},
-* leaving to the {@link Workbench} that holds the model what it names; it
-* answers a type of a workbench a build registered from that
+* what an address needs and no store holds it fills through a
+* {@link SeedbankFill}; it answers a type of a workbench a build registered from that
 * {@link BuiltWorkbench}. Its model names the 0field it loads for.
 */
 var NodeKernel = class NodeKernel extends TypedSmartObject {
@@ -3442,7 +3565,8 @@ var NodeKernel = class NodeKernel extends TypedSmartObject {
 		return (await import(__rewriteRelativeImportExtension$1(url))).default;
 	}
 	/**
-	* Fills, through {@link NodeInstaller.core}, every release the model at the address names by a 0field IRI
+	* Fills, through a {@link SeedbankFill}, first the release the address names by a 0field IRI where no store or
+	* working tree holds it, with all it uses, so the address locates; then every release the model at the address names by a 0field IRI
 	* and no store or working tree holds — its `@context`, its `@type` and each `{"@id"}` it references — and every
 	* release those use, as the `uses` and `realizes` of the descriptors the stores hold say, all the way down; a plain
 	* string is data and fills nothing, and its own `@id`, an npm package, a branch and a data ref — what no installer
@@ -3456,96 +3580,9 @@ var NodeKernel = class NodeKernel extends TypedSmartObject {
 	* ref.
 	*/
 	async fill(address) {
-		const module = address.startsWith("file:") && descriptorBeside(address) !== void 0 ? ReadOnlyNodeFolder.fromUrl(address) : void 0;
-		let node;
-		let holder;
-		if (module === void 0) {
-			const storage = this.storage();
-			const location = storage.location(address);
-			if (!await storage.has(location)) return;
-			holder = Workbench.above(location.startsWith("file:") ? ReadOnlyNodeFolder.fromUrl(location).parent : new NodeOFieldHook({}).find(location, this.anchor()));
-			try {
-				node = JSON.parse(await storage.get(location));
-			} catch {
-				return;
-			}
-		}
-		const oField = new NodeOFieldHook({});
-		const find = (iri) => {
-			try {
-				return oField.find(iri, this.anchor());
-			} catch {
-				return null;
-			}
-		};
-		const lacking = /* @__PURE__ */ new Set();
-		const named = [];
-		const take = (value) => {
-			const iri = typeof value === "string" ? OFieldIri.of(value) : void 0;
-			const ref = iri?.model.ref;
-			if (iri !== void 0 && iri.model.namespace !== "npm" && (ref === void 0 || ref === "latest" || OFieldIri.isPinned(ref))) named.push(iri);
-		};
-		const reference = (value, depth) => {
-			if (depth > JsonLd.depth) return;
-			if (Array.isArray(value)) value.forEach((each) => reference(each, depth + 1));
-			else if (typeof value === "object" && value !== null) {
-				const { "@id": id, ...rest } = value;
-				const link = typeof id === "string" ? OFieldIri.of(id) : void 0;
-				if (link?.model.ref === void 0 || holder?.names(`${link.model.namespace}/${link.model.name}`) !== true) take(id);
-				Object.values(rest).forEach((each) => reference(each, depth + 1));
-			}
-		};
-		if (typeof node === "object" && node !== null && !Array.isArray(node)) {
-			const { "@id": _id, "@context": context, "@type": type, ...rest } = node;
-			[context, type].flat().forEach(take);
-			reference(rest, 0);
-		}
-		const read = /* @__PURE__ */ new Set();
-		const follow = (descriptor, tree) => {
-			if (read.has(descriptor.path) || !descriptor.exists) return;
-			read.add(descriptor.path);
-			const { uses, realizes } = descriptor.readJsonObject();
-			for (const related of [uses, realizes].flatMap((list) => Array.isArray(list) ? list : [])) {
-				if (typeof related !== "string") continue;
-				const iri = OFieldIri.of(related);
-				if (iri === void 0) follow(tree.file(within(tree, descriptor, related)), tree);
-				else reach(iri);
-			}
-		};
-		const reach = (iri) => {
-			if (iri.model.namespace === "npm" || BuiltWorkbench.of(iri.toString()) !== void 0) return;
-			const tree = find(iri.toString());
-			if (tree === null) return;
-			if (tree === void 0) {
-				const { subpath: _subpath, ...release } = iri.model;
-				lacking.add(new OFieldIri(release).toString());
-			} else follow(tree.file(descriptorOf(iri)), tree);
-		};
-		named.forEach(reach);
-		const beside = module?.parent?.file(descriptorBeside(module.name));
-		if (module?.parent !== void 0 && beside !== void 0) {
-			const folder = module.parent;
-			follow(beside, [folder, ...folder.ancestors].find((entry) => isFolder(entry) && entry.file("workbench.jsonld").exists) ?? folder);
-		}
-		if (lacking.size === 0) return;
-		NodeInstaller.core.install([...lacking], () => [...beside?.exists ? [beside.path] : [], ...named.flatMap((iri) => {
-			const tree = find(iri.toString());
-			const descriptor = tree ? tree.file(descriptorOf(iri)) : void 0;
-			return descriptor?.exists ? [descriptor.path] : [];
-		})]);
+		return new SeedbankFill(address, this.anchor(), this.storage()).layOut();
 	}
 };
-function within(tree, descriptor, related) {
-	const refused = (cause) => new Error(`${descriptor.path} names ${related}, which is no path within ${tree.path}`, { cause });
-	let path;
-	try {
-		path = ReadOnlyNodeFolder.fromUrl(new URL(related, ReadOnlyNodeFolder.urlOf(descriptor)).href).path;
-	} catch (cause) {
-		throw refused(cause);
-	}
-	if (!path.startsWith(`${tree.path}/`)) throw refused();
-	return path.slice(tree.path.length + 1);
-}
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/bun/BunKernel.ts
 /**
@@ -4274,14 +4311,17 @@ var OField = class OField extends TypedSmartObject {
 	* Where `attach` names a place, the habitat shows the SmartObject there before it starts, as its kernel attaches;
 	* only then, where `view` names a file, read as the address is, a SmartObject that is no {@link View} is shown in that file's
 	* default export, created without arguments, refused, naming the file, where it exports no View; a View shows as
-	* itself. Before it imports the file, it fills the stores with what the descriptor beside that file uses, and before
-	* it restores a model, with what the model names, as {@link Manu.fill} fills them — through GitHub where a
+	* itself. Before it locates the file, it fills the stores with the release a 0field IRI address names, before it imports
+	* the file, with what the descriptor beside that file uses, and before
+	* it restores a model, with the release its 0field IRI names and what the model names, as {@link Manu.fill} fills them — through GitHub where a
 	* store lacks one. Where its start fails, the 0field reports it as it reports a started program's, and fails the
 	* process, whether or not the caller awaits {@link Program.finished} and handles the failure.
 	*/
 	async run(address, { words = [], attach, view } = {}) {
 		const kernel = await loaded.promise;
 		if (OField.#isTest(address)) throw new Error(`a test is run by its runner, not as a program: ${address}`);
+		const named = OFieldIri.of(address);
+		if (named !== void 0 && !OFieldIri.isDataRef(named.model.ref)) await kernel.fill(address);
 		const program = new Program({
 			address: kernel.hooks.locate(address, kernel.anchor()),
 			words,
