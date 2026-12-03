@@ -68,10 +68,13 @@ const TypedSmartObject = class SmartObject extends Substrate {
 	/**
 	* Records the namespace and version a class was loaded from, so in a browser it registers as
 	* `<namespace>.<class>-<version>`; a class no loader recorded registers as `<class>-0.0.0`.
-	* Refused for a class already recorded, and for one already registered, as its name is then given.
+	* A record the class already holds is taken again as it stands, as both the server of a tab's modules and the tab's
+	* restore record a class they reach; refused for a class recorded from another namespace or version, and for one
+	* already registered, as its name is then given.
 	*/
 	static loaded(type, from) {
 		const recorded = SmartObject.#loaded.get(type);
+		if (recorded !== void 0 && recorded.namespace === from.namespace && recorded.version === from.version) return;
 		if (recorded !== void 0) throw new Error(`${type.name} is already recorded as loaded from ${recorded.namespace} ${recorded.version}`);
 		const registered = habitat.customElements?.getName(type) ?? null;
 		if (registered !== null) throw new Error(`${type.name} is already registered as ${registered}, too late to record where it was loaded from`);
@@ -1245,9 +1248,10 @@ var ModuleHookChain = class extends TypedSmartObject {
 *
 * Intention: realizes {@link ModuleHook} for the `0field` scheme, which no
 * browser imports, by naming the URL a web server serves the file at: the
-* IRI's own path below the base its model names. A browser extension, or
-* anything else that reaches a tab's {@link ModuleHookChain}, answers in
-* its place by coming first.
+* IRI's own path below the base its model names, and reads such a URL
+* naming a ref back as its IRI for the tab's `BrowserStorage`. A
+* browser extension, or anything else that reaches a tab's
+* {@link ModuleHookChain}, answers in its place by coming first.
 */
 var BrowserOFieldHook = class extends TypedSmartObject {
 	name = "0field";
@@ -1264,6 +1268,29 @@ var BrowserOFieldHook = class extends TypedSmartObject {
 		const tree = ref === void 0 ? name : `${name}@${encodeURIComponent(ref)}`;
 		return new URL(`${namespace}/${tree}/${subpath ?? `${name}.ts`}`, this.model.base).href;
 	}
+	/**
+	* The 0field IRI a URL below its base names a file of a tree at a ref by, as {@link BrowserOFieldHook.resolve} names
+	* it read back: `<base><namespace>/<Name>@<ref>/<subpath>` as `0field://<namespace>/<Name>@<ref>:<subpath>`, so what
+	* is read there keeps its ref; none for a URL elsewhere, one naming no ref or no file, one with a query, which the
+	* IRI would drop, or one no 0field IRI holds.
+	*/
+	iriOf(url) {
+		if (!url.startsWith(this.model.base) || new URL(url).search !== "") return void 0;
+		const [namespace, tree, ...subpath] = new URL(url).pathname.slice(new URL(this.model.base).pathname.length).split("/");
+		if (namespace === void 0 || namespace === "npm" || tree === void 0 || subpath.length === 0 || subpath.join("") === "") return void 0;
+		const at = tree.indexOf("@");
+		if (at === -1) return void 0;
+		try {
+			return new OFieldIri({
+				namespace,
+				name: tree.slice(0, at),
+				ref: decodeURIComponent(tree.slice(at + 1)),
+				subpath: subpath.map(decodeURIComponent).join("/")
+			}).toString();
+		} catch {
+			return;
+		}
+	}
 };
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/browser/BrowserStorage.ts
@@ -1272,26 +1299,37 @@ var BrowserOFieldHook = class extends TypedSmartObject {
 *
 * Intention: realizes the {@link Storage} a Persistence uses over the
 * browser's `fetch`, which reads only by waiting: a 0field IRI at the URL
-* the tab's {@link ModuleHookChain} names for it, any other address as a
-* URL read from the place it anchors to, and a folder as its server lists
+* the tab's {@link ModuleHookChain} names for it, a URL naming a file at a
+* ref as the 0field IRI its {@link BrowserOFieldHook} reads it back as, so
+* what is read there keeps its ref, any other address as a URL read from
+* the place it anchors to, and a folder as its server lists
 * it. What a read fetched, the tab's kernel keeps for the reads that answer
 * at once.
 */
 var BrowserStorage = class extends TypedSmartObject {
 	#hooks;
 	#fetched;
-	/** Over the chain a 0field IRI resolves through, and the texts the tab's reads have fetched, by location. */
-	constructor(model, hooks, fetched) {
+	#named;
+	/**
+	* Over the chain a 0field IRI resolves through, the texts the tab's reads have fetched, by location, and the hook
+	* that reads a URL back as the 0field IRI it names a file of, where the tab has one.
+	*/
+	constructor(model, hooks, fetched, named) {
 		super(model);
 		this.#hooks = hooks;
 		this.#fetched = fetched;
+		this.#named = named;
 	}
-	/** The location an address names: a 0field IRI in canonical form, any other address as the URL it names from the anchor; a fragment dropped. */
+	/**
+	* The location an address names: a 0field IRI in canonical form, any other address as the URL it names from the
+	* anchor, or the 0field IRI that URL names a file at a ref by, where its hook reads one back; a fragment dropped.
+	*/
 	location(address) {
 		if (address === "") throw new Error("an empty address names no model");
 		const located = address.split("#")[0];
 		if (located.startsWith("0field:")) return new OFieldIri(located).toString();
-		return new URL(located, this.model.anchor).href;
+		const url = new URL(located, this.model.anchor).href;
+		return this.#named?.iriOf(url) ?? url;
 	}
 	/**
 	* The text at a location, fetched once and kept, or fetched again where `afresh` asks, past the browser's HTTP cache,
@@ -1394,6 +1432,7 @@ var BrowserKernel = class BrowserKernel extends TypedSmartObject {
 	hooks = new ModuleHookChain();
 	#fetched = /* @__PURE__ */ new Map();
 	#recorded = /* @__PURE__ */ new WeakMap();
+	#named;
 	#started;
 	/**
 	* Adds the {@link BrowserOFieldHook} to its chain, over the base the tags of its file name in `data-ofield`, or else
@@ -1402,7 +1441,8 @@ var BrowserKernel = class BrowserKernel extends TypedSmartObject {
 	async start() {
 		const named = new Set(this.#tags().flatMap((tag) => tag.dataset.ofield === void 0 ? [] : [new URL(tag.dataset.ofield, document.baseURI).href]));
 		if (named.size > 1) throw new Error(`the script tags of ${this.model.oField} name more than one data-ofield: ${[...named].join(", ")}`);
-		this.hooks.use(new BrowserOFieldHook({ base: [...named][0] ?? new URL("/", this.model.oField).href }));
+		this.#named = new BrowserOFieldHook({ base: [...named][0] ?? new URL("/", this.model.oField).href });
+		this.hooks.use(this.#named);
 	}
 	/**
 	* A program for each script tag of its file naming one in `data-start`, in the page's order: its address an oField
@@ -1429,7 +1469,7 @@ var BrowserKernel = class BrowserKernel extends TypedSmartObject {
 		return place === void 0 ? document.baseURI : new URL(`${place.replace(/\/?$/, "/")}.started`, document.baseURI).href;
 	}
 	storage(place) {
-		return new BrowserStorage({ anchor: this.anchor(place) }, this.hooks, this.#fetched);
+		return new BrowserStorage({ anchor: this.anchor(place) }, this.hooks, this.#fetched, this.#named);
 	}
 	/**
 	* The class a type names, exported by default from its module. A SmartObject class named by a 0field IRI is recorded
