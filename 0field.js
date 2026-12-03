@@ -3286,7 +3286,7 @@ var LayeredStorage = class extends TypedSmartObject {
 var Persistence = class Persistence extends TypedSmartObject {
 	static #writers = [];
 	static #readers = [];
-	static #realmTypes = /* @__PURE__ */ new WeakMap();
+	static #realmPersistences = /* @__PURE__ */ new WeakMap();
 	/**
 	* Registers a writer beside those registered before, which {@link Persistence.put} delegates the I/O of the
 	* locations its storage writes to — where several write one, the latest registered; called by a habitat or a
@@ -3318,7 +3318,15 @@ var Persistence = class Persistence extends TypedSmartObject {
 	* `undefined` for one made in memory or realized by its host.
 	*/
 	static typeOf(smartObject) {
-		return Persistence.#realmTypes.get(smartObject);
+		const held = Persistence.#realmPersistences.get(smartObject);
+		return held === void 0 ? void 0 : held.#types.get(smartObject);
+	}
+	/**
+	* The persistence of the realm that last restored a SmartObject from a stored text or put it, so a SmartObject that
+	* keeps no list of what leads to it asks that one; `undefined` for one made in memory or realized by its host.
+	*/
+	static of(smartObject) {
+		return Persistence.#realmPersistences.get(smartObject);
 	}
 	#host;
 	#place;
@@ -3509,7 +3517,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 		const id = object.model["@id"];
 		Relation.made(object, this);
 		this.#types.set(object, type);
-		Persistence.#realmTypes.set(object, type);
+		Persistence.#realmPersistences.set(object, this);
 		this.#places.set(object, /* @__PURE__ */ new Set([
 			...this.#places.get(object) ?? [],
 			location,
