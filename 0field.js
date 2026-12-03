@@ -3221,6 +3221,55 @@ function isIndexed(value) {
 	return Object.keys(rest).length === 0 && typeof id === "string" && !id.startsWith("_:") && typeof index === "string";
 }
 //#endregion
+//#region dependencies/metatrom-ag/Manu/main/common/persistence/LayeredStorage.ts
+/**
+* Purpose: each address is read from the one storage it belongs to: the latest layer that claims it, every other
+* address from the base storage.
+*
+* Intention: realizes the {@link Storage} a {@link Persistence} reads through, over the storage its host hands out and
+* the storage each {@link PersistenceReader} hands out.
+*/
+var LayeredStorage = class extends TypedSmartObject {
+	#base;
+	#layers;
+	/** Over a base storage and the layers above it, the latest last: each address or location is read from the latest layer that reads it, every other from the base. */
+	constructor(base, layers) {
+		super();
+		this.#base = base;
+		this.#layers = layers;
+	}
+	#of(address) {
+		return this.#layers.findLast((layer) => layer.reads(address)) ?? this.#base;
+	}
+	location(address) {
+		return this.#of(address).location(address);
+	}
+	get(location, afresh) {
+		return this.#of(location).get(location, afresh);
+	}
+	getSync(location) {
+		return this.#of(location).getSync(location);
+	}
+	list(address) {
+		return this.#of(address).list(address);
+	}
+	listSync(address) {
+		return this.#of(address).listSync(address);
+	}
+	has(location) {
+		return this.#of(location).has(location);
+	}
+	hasSync(location) {
+		return this.#of(location).hasSync(location);
+	}
+	realizes(location) {
+		return this.#of(location).realizes(location);
+	}
+	realized(location) {
+		return this.#of(location).realized(location);
+	}
+};
+//#endregion
 //#region dependencies/metatrom-ag/Manu/main/common/persistence/Persistence.ts
 /**
 * Purpose: keep SmartObjects beyond the process that created them.
@@ -3229,12 +3278,14 @@ function isIndexed(value) {
 * for, and uses a {@link Host}: the {@link Storage} of the habitat it
 * runs in, of the started file's place or of a place a program names; the
 * class a type IRI names there; and the anchor it reads that place from,
-* which it hands every {@link PersistenceWriter} registered. It reads and
+* which it hands every {@link PersistenceReader} and {@link PersistenceWriter}
+* registered, reading through a {@link LayeredStorage} over them. It reads and
 * writes a stored text as {@link JsonLd}, and speaks to {@link Relation} and to each SmartObject's
 * `Lifecycle`; a {@link Workbench} it puts as the `workbench.jsonld` of the root its `@id` names.
 */
 var Persistence = class Persistence extends TypedSmartObject {
 	static #writers = [];
+	static #readers = [];
 	static #realmTypes = /* @__PURE__ */ new WeakMap();
 	/**
 	* Registers a writer beside those registered before, which {@link Persistence.put} delegates the I/O of the
@@ -3247,6 +3298,19 @@ var Persistence = class Persistence extends TypedSmartObject {
 		return () => {
 			const at = Persistence.#writers.indexOf(registration);
 			if (at !== -1) Persistence.#writers.splice(at, 1);
+		};
+	}
+	/**
+	* Registers a reader beside those registered before, through whose storage every persistence of the realm reads the
+	* addresses it reads — where several read one, the latest registered — and every other address through its host's
+	* storage; called by a persistence layer as it loads. Returns what takes this registration away again.
+	*/
+	static useReader(reader) {
+		const registration = { reader };
+		Persistence.#readers.push(registration);
+		return () => {
+			const at = Persistence.#readers.indexOf(registration);
+			if (at !== -1) Persistence.#readers.splice(at, 1);
 		};
 	}
 	/**
@@ -3289,7 +3353,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 	*/
 	async restore(address, vocabulary) {
 		const host = await this.#host;
-		const storage = host.storage(this.#place);
+		const storage = this.#storage(host);
 		const location = storage.location(address);
 		const restored = await this.#once(location, async () => {
 			if (storage.realizes(location)) {
@@ -3313,13 +3377,17 @@ var Persistence = class Persistence extends TypedSmartObject {
 	* type than the SmartObject was restored as, or refuses as a restore refuses.
 	*/
 	async reread(address) {
-		const storage = (await this.#host).storage(this.#place);
+		const storage = this.#storage(await this.#host);
 		const location = storage.location(address);
 		const held = await this.#instances.get(location)?.catch(() => void 0);
 		if (held === void 0 || this.#realizing.has(held)) return;
 		const { type, model } = await this.#read(storage, location, true);
 		if (type !== this.#types.get(held)) throw new Error(`${location} now holds a ${type}, where a ${this.#types.get(held)} was restored`);
 		held.update(model);
+	}
+	#storage(host) {
+		const anchor = host.anchor(this.#place);
+		return new LayeredStorage(host.storage(this.#place), Persistence.#readers.map(({ reader }) => reader.storageFor(anchor)));
 	}
 	async #read(storage, location, afresh = false) {
 		return this.#format.read(await storage.get(location, afresh), location, contextOf(storage));
@@ -3341,14 +3409,14 @@ var Persistence = class Persistence extends TypedSmartObject {
 	* is stored.
 	*/
 	async typeAt(address) {
-		const storage = (await this.#host).storage(this.#place);
+		const storage = this.#storage(await this.#host);
 		const location = storage.location(address);
 		if (storage.realizes(location)) return void 0;
 		return (await this.#read(storage, location)).type;
 	}
 	/** Whether anything is stored at an address — nothing where the place it names is not on this host; refused where it names no place. */
 	async has(address) {
-		const storage = (await this.#host).storage(this.#place);
+		const storage = this.#storage(await this.#host);
 		const location = storage.location(address);
 		return await storage.has(location) || storage.realizes(location);
 	}
@@ -3367,7 +3435,7 @@ var Persistence = class Persistence extends TypedSmartObject {
 	async put(...given) {
 		if (Persistence.#writers.length === 0) throw new Error("no writer registered");
 		const host = await this.#host;
-		const storage = host.storage(this.#place);
+		const storage = this.#storage(host);
 		const anchor = host.anchor(this.#place);
 		const writers = Persistence.#writers.map(({ writer }) => ({
 			writer,
@@ -3452,7 +3520,8 @@ var Persistence = class Persistence extends TypedSmartObject {
 	}
 	/** Every SmartObject stored below an address, created as it is reached, each once; refused as {@link Persistence.restore} refuses. */
 	async *all(address, vocabulary) {
-		const storage = (await this.#host).storage(this.#place);
+		const host = await this.#host;
+		const storage = this.#storage(host);
 		for (const location of await storage.list(address)) yield await this.restore(location, vocabulary);
 	}
 	#writableAt(storage, writerOf, related) {

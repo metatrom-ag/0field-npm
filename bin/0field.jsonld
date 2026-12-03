@@ -2,5 +2,5 @@
   "@context": "0field://metatrom-ag/Cli/workbench.jsonld",
   "@type": "Cli",
   "bin": "0field",
-  "root": { "@id": "0field://metatrom-ag/0field@v0.20.5:Launcher" }
+  "root": { "@id": "0field://metatrom-ag/0field@v0.20.6:Launcher" }
 }
