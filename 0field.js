@@ -811,11 +811,11 @@ var Workbench = class Workbench extends GitRepository {
 		return found === void 0 ? void 0 : Workbench.at(found);
 	}
 	/**
-	* Its own working tree, at whatever its HEAD names — a branch or a detached sha — where a SmartObject is the one
-	* the `@id` of its root's `workbench.jsonld` names; none for another.
+	* Its own working tree, at whatever its HEAD names — a branch or a detached sha — where a SmartObject is the one it
+	* {@link Workbench.names}; none for another.
 	*/
 	own(id) {
-		return id === this.#named ? this.folder : void 0;
+		return this.names(id) ? this.folder : void 0;
 	}
 	/**
 	* Whether this repository is the one a SmartObject, `<namespace>/<Name>`, names: by the `@id` of its root's
@@ -837,7 +837,7 @@ var Workbench = class Workbench extends GitRepository {
 	* it neither.
 	*/
 	checkout(id, branch) {
-		if (id === this.#named && branch === this.head) return this.folder;
+		if (this.names(id) && branch === this.head) return this.folder;
 		return this.#branches(id).includes(branch) ? this.folder.folder(`dependencies/${id}/${branch}`) : void 0;
 	}
 	/**
@@ -1044,6 +1044,35 @@ var Entry = class extends RootedTreeNode {
 	}
 };
 //#endregion
+//#region dependencies/metatrom-ag/Manu/main/common/0field/json/parsing.ts
+/**
+* Purpose: a boundary that reads JSON from a text reads it as a stored
+* text is read, and refuses what fails in its own words, through code the
+* tree holds once.
+*
+* Intention: used by each boundary that reads JSON from a text; each that
+* parses hands its own refusal.
+*
+* The text `read` hands, as JSON; refused with `refusal` where reading it fails or it is no JSON, that failure as its
+* cause.
+*/
+function parsed(read, refusal) {
+	try {
+		return JSON.parse(read());
+	} catch (error) {
+		throw new Error(refusal, { cause: error });
+	}
+}
+/** The value as a JSON object; refused with `refusal` where it is anything else — an array, `null`, a string, a number or a boolean. */
+function object(value, refusal) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(refusal);
+	return value;
+}
+/** The text as a stored one is read: UTF-8 decoding drops a leading byte order mark. */
+function unmarked(text) {
+	return text.startsWith("﻿") ? text.slice(1) : text;
+}
+//#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/file-system/ReadOnlyNodeFile.ts
 /**
 * Purpose: read a file on disk.
@@ -1059,16 +1088,10 @@ var ReadOnlyNodeFile = class extends Entry {
 		return new TextDecoder().decode(this.read());
 	}
 	readJson() {
-		try {
-			return JSON.parse(this.readText());
-		} catch (error) {
-			throw new Error(`not JSON: ${this.path}`, { cause: error });
-		}
+		return parsed(() => this.readText(), `not JSON: ${this.path}`);
 	}
 	readJsonObject() {
-		const value = this.readJson();
-		if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`not a JSON object: ${this.path}`);
-		return value;
+		return object(this.readJson(), `not a JSON object: ${this.path}`);
 	}
 	get exists() {
 		return fs().lstatSync(this.path, { throwIfNoEntry: false })?.isFile() ?? false;
@@ -2120,13 +2143,7 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 	*/
 	static use({ workbench: given, classes, files = {} }) {
 		const workbench = unmarked(given);
-		let model;
-		try {
-			model = JSON.parse(workbench);
-		} catch (cause) {
-			throw new Error("a built workbench.jsonld is JSON", { cause });
-		}
-		if (typeof model !== "object" || model === null || Array.isArray(model)) throw new Error(`a built workbench.jsonld is a JSON object: ${workbench}`);
+		const model = object(parsed(() => workbench, "a built workbench.jsonld is JSON"), `a built workbench.jsonld is a JSON object: ${workbench}`);
 		const { "@id": id, classes: listed } = model;
 		const iri = OFieldIri.ofWorkbench(id);
 		if (iri === void 0) throw new Error(`a built workbench.jsonld names its workbench by an @id, 0field://<namespace>/<Name>: ${String(id)}`);
@@ -2182,9 +2199,6 @@ var BuiltWorkbench = class BuiltWorkbench extends TypedSmartObject {
 		return this.#carried.classes;
 	}
 };
-function unmarked(text) {
-	return text.startsWith("﻿") ? text.slice(1) : text;
-}
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/common/file-system/git/GitNotes.ts
 /**
@@ -2429,7 +2443,7 @@ function descriptorBeside(path) {
 * Purpose: find what a SmartObject is stored as on this host's disk, and
 * there the repositories that are SmartObjects themselves.
 *
-* Intention: has the shape of the storage a Persistence uses, over
+* Intention: realizes the {@link Storage} a Persistence uses, over
 * Node's API, which Node, Deno and Bun all implement. It finds a tree
 * through the {@link NodeOFieldHook}, an npm package's version through
 * {@link NodeStores} and {@link Releases}, realizes a repository's root as
@@ -2886,7 +2900,7 @@ var JsonLd = class JsonLd extends TypedSmartObject {
 	* A context at a root's `corpus.jsonld` or `context.jsonld`, the names of its `workbench.jsonld` before, is refused.
 	*/
 	async read(text, location, context) {
-		const node = object(parsed(text, location), `a node is a JSON object: ${location}`);
+		const node = object(parsed(() => text, `not JSON: ${location}`), `a node is a JSON object: ${location}`);
 		if (nesting(node) > JsonLd.depth) throw new Error(`a node nests at most ${JsonLd.depth} deep: ${location}`);
 		const { "@context": held, "@type": type, "@id": own, ...data } = node;
 		const id = own === void 0 ? location : absolute(own, location);
@@ -3003,7 +3017,8 @@ var JsonLd = class JsonLd extends TypedSmartObject {
 		if (typeof held === "string") {
 			const address = absolute(held, location);
 			if (RETIRED_CONTEXTS.includes(OFieldIri.of(address)?.model.subpath ?? "")) throw new Error(`a node names its workbench's workbench.jsonld, not ${address}: ${location}`);
-			inline = object(parsed(await context(address), address), `a context is a JSON object: ${address}`)["@context"];
+			const text = await context(address);
+			inline = object(parsed(() => text, `not JSON: ${address}`), `a context is a JSON object: ${address}`)["@context"];
 		}
 		return dictionaryOf(inline) ?? {
 			terms: /* @__PURE__ */ new Map(),
@@ -3118,17 +3133,6 @@ function relativeIn(id, location) {
 	const path = [...Array(base.length - common).fill(".."), ...target.slice(common)].join("/");
 	return path.split("/")[0].includes(":") ? `./${path}` : path;
 }
-function parsed(text, location) {
-	try {
-		return JSON.parse(text);
-	} catch (error) {
-		throw new Error(`not JSON: ${location}`, { cause: error });
-	}
-}
-function object(value, refusal) {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(refusal);
-	return value;
-}
 function absolute(reference, location) {
 	if (typeof reference !== "string") throw new Error(`an @id is a string: ${JSON.stringify(reference)}, in ${location}`);
 	let id;
@@ -3215,6 +3219,301 @@ function isIndexed(value) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
 	const { "@id": id, "@index": index, ...rest } = value;
 	return Object.keys(rest).length === 0 && typeof id === "string" && !id.startsWith("_:") && typeof index === "string";
+}
+//#endregion
+//#region dependencies/metatrom-ag/Manu/main/common/persistence/Persistence.ts
+/**
+* Purpose: keep SmartObjects beyond the process that created them.
+*
+* Intention: has the shape of the {@link Restoring} every relation asks
+* for, and uses a {@link Host}: the {@link Storage} of the habitat it
+* runs in, of the started file's place or of a place a program names; the
+* class a type IRI names there; and the anchor it reads that place from,
+* which it hands every {@link PersistenceWriter} registered. It reads and
+* writes a stored text as {@link JsonLd}, and speaks to {@link Relation} and to each SmartObject's
+* `Lifecycle`; a {@link Workbench} it puts as the `workbench.jsonld` of the root its `@id` names.
+*/
+var Persistence = class Persistence extends TypedSmartObject {
+	static #writers = [];
+	static #realmTypes = /* @__PURE__ */ new WeakMap();
+	/**
+	* Registers a writer beside those registered before, which {@link Persistence.put} delegates the I/O of the
+	* locations its storage writes to — where several write one, the latest registered; called by a habitat or a
+	* persistence layer as it loads. Returns what takes this registration away again.
+	*/
+	static useWriter(writer) {
+		const registration = { writer };
+		Persistence.#writers.push(registration);
+		return () => {
+			const at = Persistence.#writers.indexOf(registration);
+			if (at !== -1) Persistence.#writers.splice(at, 1);
+		};
+	}
+	/**
+	* The type IRI a SmartObject was last restored from a stored text or put as, through any persistence of the realm;
+	* `undefined` for one made in memory or realized by its host.
+	*/
+	static typeOf(smartObject) {
+		return Persistence.#realmTypes.get(smartObject);
+	}
+	#host;
+	#place;
+	#format = new JsonLd();
+	#instances = /* @__PURE__ */ new Map();
+	#types = /* @__PURE__ */ new WeakMap();
+	#places = /* @__PURE__ */ new WeakMap();
+	#realizing = /* @__PURE__ */ new WeakSet();
+	/** Over a host that may still be starting, each call waiting for it; over the storage of a place where one is named. */
+	constructor(host, place) {
+		super();
+		this.#host = host;
+		this.#place = place;
+	}
+	/**
+	* A persistence over the storage of another place — a folder, as a path — for a program that keeps what belongs to
+	* a repository other than its own; its SmartObjects are its own, apart from this one's.
+	*/
+	at(place) {
+		return new Persistence(this.#host, place);
+	}
+	/**
+	* The SmartObject an address names, created once per id, whether reached by where it is stored or by the `@id` it
+	* holds; refused, naming it, where nothing there restores — and, where a vocabulary is named, where its type is no
+	* term of it, before its class is loaded, so reading data runs no code the reader did not choose.
+	*
+	* Each one created is named to {@link Relation} as made here, so its relations restore through this persistence
+	* too, and its `restored()` is awaited before the restore that created it resolves — anyone reaching it meanwhile,
+	* a cycle or another restore, gets it as made — a failure failing that restore, naming its id. What the storage
+	* realizes rather than stores — a repository — is handed out the same way, one instance for every location naming
+	* it, and is of no vocabulary.
+	*/
+	async restore(address, vocabulary) {
+		const host = await this.#host;
+		const storage = host.storage(this.#place);
+		const location = storage.location(address);
+		const restored = await this.#once(location, async () => {
+			if (storage.realizes(location)) {
+				if (vocabulary !== void 0) throw new Error(`${location} is what this host realizes, no term of ${vocabulary}`);
+				return this.#realized(storage.realized(location), location);
+			}
+			const { type, model } = await this.#read(storage, location);
+			termOf(type, vocabulary, location);
+			const id = model["@id"];
+			if (id !== location && storage.realizes(storage.location(id))) throw new Error(`${location} claims the @id ${id}, which this host realizes`);
+			return id === location ? this.#created(host, type, model, location) : this.#once(id, () => this.#created(host, type, model, location));
+		});
+		if (vocabulary !== void 0 && this.#realizing.has(restored)) throw new Error(`${location} is a ${restored.constructor.name} this host realizes, no term of ${vocabulary}`);
+		termOf(this.#types.get(restored) ?? "", vocabulary, location);
+		return restored;
+	}
+	/**
+	* Reads the text stored at an address again into the SmartObject held here for it, through its `update`, so whoever
+	* observes it hears the keys a human changed there, and none where a put of its own reads back; nothing where
+	* nothing here was restored from or put at that address. Refused, naming it, where the text there now holds another
+	* type than the SmartObject was restored as, or refuses as a restore refuses.
+	*/
+	async reread(address) {
+		const storage = (await this.#host).storage(this.#place);
+		const location = storage.location(address);
+		const held = await this.#instances.get(location)?.catch(() => void 0);
+		if (held === void 0 || this.#realizing.has(held)) return;
+		const { type, model } = await this.#read(storage, location, true);
+		if (type !== this.#types.get(held)) throw new Error(`${location} now holds a ${type}, where a ${this.#types.get(held)} was restored`);
+		held.update(model);
+	}
+	async #read(storage, location, afresh = false) {
+		return this.#format.read(await storage.get(location, afresh), location, contextOf(storage));
+	}
+	#realized(realized, location) {
+		const id = realized.model["@id"];
+		if (typeof id !== "string" || id === "") throw new Error(`a ${realized.constructor.name} realized at ${location} names no @id`);
+		const held = () => {
+			Relation.made(realized, this);
+			this.#realizing.add(realized);
+			this.#places.set(realized, /* @__PURE__ */ new Set([location, id]));
+			return Promise.resolve(realized);
+		};
+		return id === location ? held() : this.#once(id, held);
+	}
+	/**
+	* The type IRI of the node stored at an address, read through its `@context` as {@link Persistence.restore} reads
+	* it, without loading its class; none for what the storage realizes; refused, as a restore is, where nothing there
+	* is stored.
+	*/
+	async typeAt(address) {
+		const storage = (await this.#host).storage(this.#place);
+		const location = storage.location(address);
+		if (storage.realizes(location)) return void 0;
+		return (await this.#read(storage, location)).type;
+	}
+	/** Whether anything is stored at an address — nothing where the place it names is not on this host; refused where it names no place. */
+	async has(address) {
+		const storage = (await this.#host).storage(this.#place);
+		const location = storage.location(address);
+		return await storage.has(location) || storage.realizes(location);
+	}
+	/**
+	* Stores SmartObjects at their `@id`s in one put, with every SmartObject held here that a relation of theirs names
+	* and the storage lacks — so SmartObjects new together, a cycle among them, are stored together. A SmartObject
+	* given with its type is put as that type; one alone, as it was restored or put before, and a new one as the
+	* `static type` its own class declares, one it inherits left out. It replaces only what this
+	* persistence read or wrote there. Refused, nothing written, where one names no `@id` of its own location or no
+	* type, would not restore as it is put, would take a place this persistence did not read or write, relates to a
+	* place written here that holds nothing and nothing held, or is — or claims the `@id` of — what the storage
+	* realizes, where no writer registered writes one of their locations, naming it, or where their locations go
+	* through more than one writer, naming each with its writer. It resolves once the writer has stored them, and
+	* rejects as the writer rejects.
+	*/
+	async put(...given) {
+		if (Persistence.#writers.length === 0) throw new Error("no writer registered");
+		const host = await this.#host;
+		const storage = host.storage(this.#place);
+		const anchor = host.anchor(this.#place);
+		const writers = Persistence.#writers.map(({ writer }) => ({
+			writer,
+			writable: writer.storageFor(anchor)
+		}));
+		const writerOf = (location) => writers.findLast(({ writable }) => writable.writes(location));
+		const putting = /* @__PURE__ */ new Map();
+		for (const item of given) {
+			const [object, type] = Array.isArray(item) ? item : [item, void 0];
+			putting.set(await this.#placed(storage, object), [object, type]);
+		}
+		const written = /* @__PURE__ */ new Map();
+		const pending = [...putting];
+		for (let next = pending.shift(); next !== void 0; next = pending.shift()) {
+			const [location, [object, named]] = next;
+			if (written.has(location)) continue;
+			const model = object.model;
+			const id = model["@id"];
+			const type = named ?? this.#types.get(object) ?? typeOfClass(object);
+			if (type === void 0) throw new Error(`a ${object.constructor.name} is put with its type the first time: ${id}`);
+			const text = this.#format.write(model, type, location, await this.#format.dictionary(model, type, location, contextOf(storage)));
+			await this.#readsBack(storage, text, location, type, model);
+			written.set(location, {
+				smartObject: object,
+				type,
+				text
+			});
+			for (const related of this.#format.relations(model)) {
+				const at = this.#writableAt(storage, writerOf, related);
+				if (at === void 0 || written.has(at) || putting.has(at) || await storage.has(at) || storage.realizes(at)) continue;
+				const held = await this.#instances.get(at)?.catch(() => void 0);
+				if (held === void 0) throw new Error(`${id} relates to ${related}, which is neither stored nor held`);
+				pending.push([await this.#placed(storage, held), [held, void 0]]);
+			}
+		}
+		const through = new Map([...written.keys()].map((location) => [location, writerOf(location)]));
+		for (const [location, writer] of through) if (writer === void 0) throw new Error(`no writer registered writes ${location}`);
+		const used = new Set(through.values());
+		if (used.size > 1) {
+			const named = [...through].map(([location, writer]) => `${location} (${writer.writer.constructor.name})`);
+			throw new Error(`a put goes through one writer, and these go through ${used.size}: ${named.join(", ")}`);
+		}
+		await [...used][0]?.writable.put(new Map([...written].map(([location, { text }]) => [location, text])));
+		for (const [location, { smartObject: object, type }] of written) this.#hold(object, type, location);
+	}
+	async #placed(storage, object) {
+		const id = object.model["@id"];
+		if (typeof id !== "string" || id === "") throw new Error(`a SmartObject is stored at its @id, and this ${object.constructor.name} names none`);
+		if (this.#realizing.has(object)) throw new Error(`${id} is a ${object.constructor.name} this host realizes, so it is never put`);
+		const root = storage.location(id);
+		if (storage.realizes(root)) throw new Error(`${id} names what this host realizes, so nothing is put there`);
+		const location = object instanceof Workbench ? storage.location(Workbench.stored(id)) : root;
+		const known = this.#places.get(object);
+		if (known?.has(location)) return location;
+		if (known !== void 0) throw new Error(`${id} was read from ${[...known][0]}, so it is put there, not at ${location}`);
+		if (this.#instances.has(location) || this.#instances.has(id)) throw new Error(`${id} names a SmartObject held here already, so another is not put there`);
+		if (await storage.has(location)) throw new Error(`${location} holds what this persistence did not read or write, so a put does not replace it`);
+		return location;
+	}
+	async #readsBack(storage, text, location, type, model) {
+		const refused = (cause) => new Error(`${model["@id"]} would not restore as it is put`, cause === void 0 ? void 0 : { cause });
+		let read;
+		try {
+			read = await this.#format.read(text, location, contextOf(storage));
+		} catch (error) {
+			throw refused(error);
+		}
+		if (read.type !== type || !same(read.model, model)) throw refused();
+	}
+	#hold(object, type, location) {
+		const id = object.model["@id"];
+		Relation.made(object, this);
+		this.#types.set(object, type);
+		Persistence.#realmTypes.set(object, type);
+		this.#places.set(object, /* @__PURE__ */ new Set([
+			...this.#places.get(object) ?? [],
+			location,
+			id
+		]));
+		this.#instances.set(location, Promise.resolve(object));
+		this.#instances.set(id, Promise.resolve(object));
+	}
+	/** Every SmartObject stored below an address, created as it is reached, each once; refused as {@link Persistence.restore} refuses. */
+	async *all(address, vocabulary) {
+		const storage = (await this.#host).storage(this.#place);
+		for (const location of await storage.list(address)) yield await this.restore(location, vocabulary);
+	}
+	#writableAt(storage, writerOf, related) {
+		let location;
+		try {
+			location = storage.location(related);
+		} catch {
+			return;
+		}
+		return writerOf(location) !== void 0 ? location : void 0;
+	}
+	#once(key, create) {
+		const known = this.#instances.get(key);
+		if (known !== void 0) return known;
+		const created = create();
+		this.#instances.set(key, created);
+		created.catch(() => this.#instances.delete(key));
+		return created;
+	}
+	async #created(host, type, model, location) {
+		const id = model["@id"];
+		let created;
+		try {
+			created = await host.classOf(type, this.#place);
+		} catch (error) {
+			throw new Error(`no module for the type ${type}, of ${id}`, { cause: error });
+		}
+		if (!TypedSmartObject.isClass(created)) throw new Error(`${type}.ts exports no SmartObject by default, for ${id}`);
+		let restored;
+		try {
+			restored = new created(model);
+		} catch (error) {
+			throw new Error(`${type} refuses the model of ${id}`, { cause: error });
+		}
+		this.#hold(restored, type, location);
+		try {
+			await restored.restored();
+		} catch (error) {
+			throw new Error(`${id} fails to finish being restored`, { cause: error });
+		}
+		return restored;
+	}
+};
+function same(a, b) {
+	if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => same(item, b[at]));
+	if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return Object.is(a, b);
+	const keys = Object.keys(a);
+	return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
+}
+/** The reader of a node's `@context` through a storage: a context belongs to its type's SmartObject, so it is found from the place a node is read at, as the class is. */
+function contextOf(storage) {
+	return async (address) => storage.get(storage.location(address));
+}
+function typeOfClass(object) {
+	return Object.hasOwn(object.constructor, "type") ? object.constructor.type : void 0;
+}
+function termOf(type, vocabulary, location) {
+	if (vocabulary === void 0) return;
+	const unpinned = OFieldIri.unpinned(type);
+	if (unpinned.startsWith(vocabulary) && unpinned.slice(vocabulary.length).split("/").every(isTerm)) return;
+	throw new Error(`${location} names the type ${type}, no term of ${vocabulary}, so its class is not loaded`);
 }
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/loading/NodeInstaller.ts
@@ -3337,7 +3636,9 @@ var NodeInstaller = class NodeInstaller extends TypedSmartObject {
 * fills. It asks {@link NodeInstaller.core} for what lacks, following the
 * descriptors the stores hold; it finds trees through a
 * {@link NodeOFieldHook}, reads the model through the kernel's
-* {@link ReadOnlyNodeStorage}, counts what a
+* {@link ReadOnlyNodeStorage} — a `@type` written as a term through
+* {@link JsonLd}, its `@context` read through that storage as
+* Persistence reads it — counts what a
 * {@link BuiltWorkbench} carries as held, and leaves to the
 * {@link Workbench} holding the model the refs of its own repository.
 */
@@ -3366,13 +3667,16 @@ var SeedbankFill = class {
 		this.#named.forEach((each) => this.#reach(each));
 		this.#install();
 		let node;
+		let text = "";
+		let location = "";
 		if (this.#module === void 0) {
 			const storage = this.#storage;
-			const location = storage.location(this.#address);
+			location = storage.location(this.#address);
 			if (!await storage.has(location)) return;
 			this.#holder = Workbench.above(location.startsWith("file:") ? ReadOnlyNodeFolder.fromUrl(location).parent : this.#oField.find(location, this.#anchor));
 			try {
-				node = JSON.parse(await storage.get(location));
+				text = await storage.get(location);
+				node = JSON.parse(text);
 			} catch {
 				return;
 			}
@@ -3387,6 +3691,16 @@ var SeedbankFill = class {
 			const folder = this.#module.parent;
 			this.#follow(this.#beside, [folder, ...folder.ancestors].find((entry) => isFolder(entry) && entry.file("workbench.jsonld").exists) ?? folder);
 		}
+		this.#install();
+		const type = node?.["@type"];
+		if (typeof type !== "string" || type.includes(":")) return;
+		try {
+			const read = await new JsonLd().read(text, location, contextOf(this.#storage));
+			this.#take(read.type);
+		} catch {
+			return;
+		}
+		this.#named.forEach((each) => this.#reach(each));
 		this.#install();
 	}
 	#find(iri) {
@@ -3433,11 +3747,11 @@ var SeedbankFill = class {
 	}
 	#install() {
 		if (this.#lacking.size === 0) return;
-		NodeInstaller.core.install([...this.#lacking], () => [...this.#beside?.exists ? [this.#beside.path] : [], ...this.#named.flatMap((iri) => {
+		NodeInstaller.core.install([...this.#lacking], () => [.../* @__PURE__ */ new Set([...this.#beside?.exists ? [this.#beside.path] : [], ...this.#named.flatMap((iri) => {
 			const tree = this.#find(iri.toString());
 			const descriptor = tree ? tree.file(descriptorOf(iri)) : void 0;
 			return descriptor?.exists ? [descriptor.path] : [];
-		})]);
+		})])]);
 		this.#lacking.clear();
 	}
 };
@@ -3567,7 +3881,8 @@ var NodeKernel = class NodeKernel extends TypedSmartObject {
 	/**
 	* Fills, through a {@link SeedbankFill}, first the release the address names by a 0field IRI where no store or
 	* working tree holds it, with all it uses, so the address locates; then every release the model at the address names by a 0field IRI
-	* and no store or working tree holds — its `@context`, its `@type` and each `{"@id"}` it references — and every
+	* and no store or working tree holds — its `@context`, its `@type`, a term its `@context` defines read through it once
+	* that is laid out, and each `{"@id"}` it references — and every
 	* release those use, as the `uses` and `realizes` of the descriptors the stores hold say, all the way down; a plain
 	* string is data and fills nothing, and its own `@id`, an npm package, a branch and a data ref — what no installer
 	* installs, a release being what it installs — are left to restoring, as is a `{"@id"}` naming a ref of the repository that
@@ -3781,277 +4096,6 @@ var DenoKernel = class extends NodeKernel {
 		return Deno.mainModule;
 	}
 };
-//#endregion
-//#region dependencies/metatrom-ag/Manu/main/common/persistence/Persistence.ts
-/**
-* Purpose: keep SmartObjects beyond the process that created them.
-*
-* Intention: has the shape of the {@link Restoring} every relation asks
-* for, and uses a {@link Host}: the {@link Storage} of the habitat it
-* runs in, of the started file's place or of a place a program names; the
-* class a type IRI names there; and the anchor it reads that place from,
-* which it hands the habitat's {@link PersistenceWriter}. It reads and
-* writes a stored text as {@link JsonLd}, and speaks to {@link Relation} and to each SmartObject's
-* `Lifecycle`; a {@link Workbench} it puts as the `workbench.jsonld` of the root its `@id` names.
-*/
-var Persistence = class Persistence extends TypedSmartObject {
-	static #writer;
-	static #realmTypes = /* @__PURE__ */ new WeakMap();
-	/** Registers the writer that {@link Persistence.put} delegates I/O to; called by the habitat when it loads. */
-	static useWriter(writer) {
-		Persistence.#writer = writer;
-	}
-	/**
-	* The type IRI a SmartObject was last restored from a stored text or put as, through any persistence of the realm;
-	* `undefined` for one made in memory or realized by its host.
-	*/
-	static typeOf(smartObject) {
-		return Persistence.#realmTypes.get(smartObject);
-	}
-	#host;
-	#place;
-	#format = new JsonLd();
-	#instances = /* @__PURE__ */ new Map();
-	#types = /* @__PURE__ */ new WeakMap();
-	#places = /* @__PURE__ */ new WeakMap();
-	#realizing = /* @__PURE__ */ new WeakSet();
-	/** Over a host that may still be starting, each call waiting for it; over the storage of a place where one is named. */
-	constructor(host, place) {
-		super();
-		this.#host = host;
-		this.#place = place;
-	}
-	/**
-	* A persistence over the storage of another place — a folder, as a path — for a program that keeps what belongs to
-	* a repository other than its own; its SmartObjects are its own, apart from this one's.
-	*/
-	at(place) {
-		return new Persistence(this.#host, place);
-	}
-	/**
-	* The SmartObject an address names, created once per id, whether reached by where it is stored or by the `@id` it
-	* holds; refused, naming it, where nothing there restores — and, where a vocabulary is named, where its type is no
-	* term of it, before its class is loaded, so reading data runs no code the reader did not choose.
-	*
-	* Each one created is named to {@link Relation} as made here, so its relations restore through this persistence
-	* too, and its `restored()` is awaited before the restore that created it resolves — anyone reaching it meanwhile,
-	* a cycle or another restore, gets it as made — a failure failing that restore, naming its id. What the storage
-	* realizes rather than stores — a repository — is handed out the same way, one instance for every location naming
-	* it, and is of no vocabulary.
-	*/
-	async restore(address, vocabulary) {
-		const host = await this.#host;
-		const storage = host.storage(this.#place);
-		const location = storage.location(address);
-		const restored = await this.#once(location, async () => {
-			if (storage.realizes(location)) {
-				if (vocabulary !== void 0) throw new Error(`${location} is what this host realizes, no term of ${vocabulary}`);
-				return this.#realized(storage.realized(location), location);
-			}
-			const { type, model } = await this.#read(storage, location);
-			termOf(type, vocabulary, location);
-			const id = model["@id"];
-			if (id !== location && storage.realizes(storage.location(id))) throw new Error(`${location} claims the @id ${id}, which this host realizes`);
-			return id === location ? this.#created(host, type, model, location) : this.#once(id, () => this.#created(host, type, model, location));
-		});
-		if (vocabulary !== void 0 && this.#realizing.has(restored)) throw new Error(`${location} is a ${restored.constructor.name} this host realizes, no term of ${vocabulary}`);
-		termOf(this.#types.get(restored) ?? "", vocabulary, location);
-		return restored;
-	}
-	/**
-	* Reads the text stored at an address again into the SmartObject held here for it, through its `update`, so whoever
-	* observes it hears the keys a human changed there, and none where a put of its own reads back; nothing where
-	* nothing here was restored from or put at that address. Refused, naming it, where the text there now holds another
-	* type than the SmartObject was restored as, or refuses as a restore refuses.
-	*/
-	async reread(address) {
-		const storage = (await this.#host).storage(this.#place);
-		const location = storage.location(address);
-		const held = await this.#instances.get(location)?.catch(() => void 0);
-		if (held === void 0 || this.#realizing.has(held)) return;
-		const { type, model } = await this.#read(storage, location, true);
-		if (type !== this.#types.get(held)) throw new Error(`${location} now holds a ${type}, where a ${this.#types.get(held)} was restored`);
-		held.update(model);
-	}
-	async #read(storage, location, afresh = false) {
-		return this.#format.read(await storage.get(location, afresh), location, contextOf(storage));
-	}
-	#realized(realized, location) {
-		const id = realized.model["@id"];
-		if (typeof id !== "string" || id === "") throw new Error(`a ${realized.constructor.name} realized at ${location} names no @id`);
-		const held = () => {
-			Relation.made(realized, this);
-			this.#realizing.add(realized);
-			this.#places.set(realized, /* @__PURE__ */ new Set([location, id]));
-			return Promise.resolve(realized);
-		};
-		return id === location ? held() : this.#once(id, held);
-	}
-	/**
-	* The type IRI of the node stored at an address, read through its `@context` as {@link Persistence.restore} reads
-	* it, without loading its class; none for what the storage realizes; refused, as a restore is, where nothing there
-	* is stored.
-	*/
-	async typeAt(address) {
-		const storage = (await this.#host).storage(this.#place);
-		const location = storage.location(address);
-		if (storage.realizes(location)) return void 0;
-		return (await this.#read(storage, location)).type;
-	}
-	/** Whether anything is stored at an address — nothing where the place it names is not on this host; refused where it names no place. */
-	async has(address) {
-		const storage = (await this.#host).storage(this.#place);
-		const location = storage.location(address);
-		return await storage.has(location) || storage.realizes(location);
-	}
-	/**
-	* Stores SmartObjects at their `@id`s in one put, with every SmartObject held here that a relation of theirs names
-	* and the storage lacks — so SmartObjects new together, a cycle among them, are stored together. A SmartObject
-	* given with its type is put as that type; one alone, as it was restored or put before, and a new one as the
-	* `static type` its own class declares, one it inherits left out. It replaces only what this
-	* persistence read or wrote there. Refused, nothing written, where one names no `@id` of its own location or no
-	* type, would not restore as it is put, would take a place this persistence did not read or write, relates to a
-	* place written here that holds nothing and nothing held, or is — or claims the `@id` of — what the storage
-	* realizes. It resolves once the writer has stored them, and rejects as the writer rejects.
-	*/
-	async put(...given) {
-		if (Persistence.#writer === void 0) throw new Error("no writer registered");
-		const host = await this.#host;
-		const storage = host.storage(this.#place);
-		const writable = Persistence.#writer.storageFor(host.anchor(this.#place));
-		const putting = /* @__PURE__ */ new Map();
-		for (const item of given) {
-			const [object, type] = Array.isArray(item) ? item : [item, void 0];
-			putting.set(await this.#placed(storage, object), [object, type]);
-		}
-		const written = /* @__PURE__ */ new Map();
-		const pending = [...putting];
-		for (let next = pending.shift(); next !== void 0; next = pending.shift()) {
-			const [location, [object, named]] = next;
-			if (written.has(location)) continue;
-			const model = object.model;
-			const id = model["@id"];
-			const type = named ?? this.#types.get(object) ?? typeOfClass(object);
-			if (type === void 0) throw new Error(`a ${object.constructor.name} is put with its type the first time: ${id}`);
-			const text = this.#format.write(model, type, location, await this.#format.dictionary(model, type, location, contextOf(storage)));
-			await this.#readsBack(storage, text, location, type, model);
-			written.set(location, {
-				smartObject: object,
-				type,
-				text
-			});
-			for (const related of this.#format.relations(model)) {
-				const at = this.#writableAt(storage, writable, related);
-				if (at === void 0 || written.has(at) || putting.has(at) || await storage.has(at) || storage.realizes(at)) continue;
-				const held = await this.#instances.get(at)?.catch(() => void 0);
-				if (held === void 0) throw new Error(`${id} relates to ${related}, which is neither stored nor held`);
-				pending.push([await this.#placed(storage, held), [held, void 0]]);
-			}
-		}
-		await writable.put(new Map([...written].map(([location, { text }]) => [location, text])));
-		for (const [location, { smartObject: object, type }] of written) this.#hold(object, type, location);
-	}
-	async #placed(storage, object) {
-		const id = object.model["@id"];
-		if (typeof id !== "string" || id === "") throw new Error(`a SmartObject is stored at its @id, and this ${object.constructor.name} names none`);
-		if (this.#realizing.has(object)) throw new Error(`${id} is a ${object.constructor.name} this host realizes, so it is never put`);
-		const root = storage.location(id);
-		if (storage.realizes(root)) throw new Error(`${id} names what this host realizes, so nothing is put there`);
-		const location = object instanceof Workbench ? storage.location(Workbench.stored(id)) : root;
-		const known = this.#places.get(object);
-		if (known?.has(location)) return location;
-		if (known !== void 0) throw new Error(`${id} was read from ${[...known][0]}, so it is put there, not at ${location}`);
-		if (this.#instances.has(location) || this.#instances.has(id)) throw new Error(`${id} names a SmartObject held here already, so another is not put there`);
-		if (await storage.has(location)) throw new Error(`${location} holds what this persistence did not read or write, so a put does not replace it`);
-		return location;
-	}
-	async #readsBack(storage, text, location, type, model) {
-		const refused = (cause) => new Error(`${model["@id"]} would not restore as it is put`, cause === void 0 ? void 0 : { cause });
-		let read;
-		try {
-			read = await this.#format.read(text, location, contextOf(storage));
-		} catch (error) {
-			throw refused(error);
-		}
-		if (read.type !== type || !same(read.model, model)) throw refused();
-	}
-	#hold(object, type, location) {
-		const id = object.model["@id"];
-		Relation.made(object, this);
-		this.#types.set(object, type);
-		Persistence.#realmTypes.set(object, type);
-		this.#places.set(object, /* @__PURE__ */ new Set([
-			...this.#places.get(object) ?? [],
-			location,
-			id
-		]));
-		this.#instances.set(location, Promise.resolve(object));
-		this.#instances.set(id, Promise.resolve(object));
-	}
-	/** Every SmartObject stored below an address, created as it is reached, each once; refused as {@link Persistence.restore} refuses. */
-	async *all(address, vocabulary) {
-		const storage = (await this.#host).storage(this.#place);
-		for (const location of await storage.list(address)) yield await this.restore(location, vocabulary);
-	}
-	#writableAt(storage, writable, related) {
-		let location;
-		try {
-			location = storage.location(related);
-		} catch {
-			return;
-		}
-		return writable.writes(location) ? location : void 0;
-	}
-	#once(key, create) {
-		const known = this.#instances.get(key);
-		if (known !== void 0) return known;
-		const created = create();
-		this.#instances.set(key, created);
-		created.catch(() => this.#instances.delete(key));
-		return created;
-	}
-	async #created(host, type, model, location) {
-		const id = model["@id"];
-		let created;
-		try {
-			created = await host.classOf(type, this.#place);
-		} catch (error) {
-			throw new Error(`no module for the type ${type}, of ${id}`, { cause: error });
-		}
-		if (!TypedSmartObject.isClass(created)) throw new Error(`${type}.ts exports no SmartObject by default, for ${id}`);
-		let restored;
-		try {
-			restored = new created(model);
-		} catch (error) {
-			throw new Error(`${type} refuses the model of ${id}`, { cause: error });
-		}
-		this.#hold(restored, type, location);
-		try {
-			await restored.restored();
-		} catch (error) {
-			throw new Error(`${id} fails to finish being restored`, { cause: error });
-		}
-		return restored;
-	}
-};
-function same(a, b) {
-	if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => same(item, b[at]));
-	if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return Object.is(a, b);
-	const keys = Object.keys(a);
-	return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]));
-}
-function contextOf(storage) {
-	return async (address) => storage.get(storage.location(address));
-}
-function typeOfClass(object) {
-	return Object.hasOwn(object.constructor, "type") ? object.constructor.type : void 0;
-}
-function termOf(type, vocabulary, location) {
-	if (vocabulary === void 0) return;
-	const unpinned = OFieldIri.unpinned(type);
-	if (unpinned.startsWith(vocabulary) && unpinned.slice(vocabulary.length).split("/").every(isTerm)) return;
-	throw new Error(`${location} names the type ${type}, no term of ${vocabulary}, so its class is not loaded`);
-}
 /**
 * A {@link View} typed with its object's model keys as its own fields, as `SmartObject` is with its own model's, the
 * view's own members left out of them as they win at runtime; a view generic over its object extends `View.Class`.
