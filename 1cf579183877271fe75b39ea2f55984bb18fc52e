@@ -1,0 +1,66 @@
+{
+  "@context": "0field://metatrom-ag/Continuity/workbench.jsonld",
+  "@id": "0field://metatrom-ag/0field-npm@refs/notes/continuity:1cf579183877271fe75b39ea2f55984bb18fc52e",
+  "@type": "Note",
+  "modelVersion": "0.9.1",
+  "commit": {
+    "@id": "0field://metatrom-ag/0field-npm@1cf579183877271fe75b39ea2f55984bb18fc52e"
+  },
+  "takes": [
+    {
+      "@type": "Take",
+      "scene": "2026-12-03, Philipp and Claude. npm still showed 0field@0.19.2 as latest while 0.20.x waited unapproved in the stage queue, one staged per release.",
+      "pivots": [
+        {
+          "@type": "Pivot",
+          "text": "From: each release staged on npm, published only on Philipp's approval with 2FA (decided 2026-11-27, note on 7a4cd39, metatrom-ag/0field#83)."
+        },
+        {
+          "@type": "Pivot",
+          "text": "To: publish.yml publishes directly with `npm publish` through trusted publishing."
+        },
+        {
+          "@type": "Pivot",
+          "text": "Why: a release on every push to main, often several a day, leaves the stage queue growing faster than it is approved."
+        },
+        {
+          "@type": "Pivot",
+          "text": "Invalidates: only the stage-only setting of the trusted publisher; Philipp ticks \"Allow npm publish\" on npmjs.com."
+        }
+      ],
+      "decided": [
+        {
+          "@type": "Decision",
+          "text": "publish directly; \"Allow npm dist-tag\" stays off, `npm publish` sets latest itself.",
+          "by": "Philipp"
+        },
+        {
+          "@type": "Decision",
+          "text": "every version already staged (up to 0.20.5) is approved first, oldest first, before this merges — approving an older one after a direct publish would move latest back.",
+          "by": "Philipp"
+        },
+        {
+          "@type": "Decision",
+          "text": "the workflow asks npm ^11.5.1, trusted publishing's minimum, in place of ^11.19.0, which only staging needed.",
+          "by": "Claude"
+        }
+      ],
+      "discussed": [
+        {
+          "@type": "Point",
+          "text": "Auto-approval in the workflow: refused by npm, its OIDC token cannot run `npm stage approve`; only direct publish removes the wait."
+        },
+        {
+          "@type": "Point",
+          "text": "Approval in the browser: the package's Staged Packages tab on npmjs.com, one version at a time."
+        }
+      ],
+      "later": [
+        {
+          "@type": "Deferral",
+          "text": "No check runs on a pull request here; the next tag's Publish run is this change's verdict."
+        }
+      ]
+    }
+  ]
+}
