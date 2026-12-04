@@ -1097,7 +1097,7 @@ var ReadOnlyNodeFile = class extends Entry {
 		return object(this.readJson(), `not a JSON object: ${this.path}`);
 	}
 	get exists() {
-		return fs().lstatSync(this.path, { throwIfNoEntry: false })?.isFile() ?? false;
+		return standing(this.path)?.isFile() ?? false;
 	}
 	read() {
 		return fs().readFileSync(this.path);
@@ -1117,6 +1117,15 @@ var ReadOnlyNodeFile = class extends Entry {
 };
 /** `node:fs`, not imported, so this file still loads where node:fs does not exist. */
 const fs = () => process.getBuiltinModule("node:fs");
+/** What stands at `path`, its last link unfollowed; none where nothing does, a file on the way to it among them. */
+function standing(path) {
+	try {
+		return fs().lstatSync(path, { throwIfNoEntry: false });
+	} catch (error) {
+		if (error.code === "ENOTDIR") return void 0;
+		throw error;
+	}
+}
 //#endregion
 //#region dependencies/metatrom-ag/Manu/main/habitats/node/file-system/ReadOnlyNodeFolder.ts
 /**
@@ -1144,7 +1153,7 @@ var ReadOnlyNodeFolder = class ReadOnlyNodeFolder extends Entry {
 		return process.getBuiltinModule("node:url").pathToFileURL(entry.path).href;
 	}
 	get exists() {
-		return fs().lstatSync(this.path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+		return standing(this.path)?.isDirectory() ?? false;
 	}
 	get entries() {
 		if (!this.exists) return [];
@@ -2601,7 +2610,8 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	/**
 	* The location of every text below an address, sorted: every name beginning with `.` skipped — a worktree's `.git`
 	* among them — and, in a tree, every name a 0field IRI cannot hold as it stands, one with `#`, `%` or `?`. Below an
-	* address in a workbench a build registered, what that build carries there, refused where it carries nothing.
+	* address in a workbench a build registered, what that build carries there. None below a folder on disk, in a tree
+	* this host holds, or in a build, where nothing is stored; refused, naming the address, where a file stands there.
 	*/
 	async list(address) {
 		return this.listSync(address);
@@ -2609,13 +2619,13 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 	/** {@link ReadOnlyNodeStorage.list}, answered at once. */
 	listSync(address) {
 		const located = this.location(address);
+		const fileThere = () => /* @__PURE__ */ new Error(`no folder at ${located}: a file stands there`);
 		const built = this.#built(located);
 		if (built !== void 0) {
+			if (this.hasSync(located)) throw fileThere();
 			const { tree } = this.#parsed(located);
 			const below = built.path === void 0 ? "" : `${built.path}/`;
-			const paths = [...built.files.keys()].filter((path) => path.startsWith(below) && !/(^|\/)\.|[#%?]/.test(path));
-			if (paths.length === 0) throw new Error(`no folder at ${located}`);
-			return paths.map((path) => new OFieldIri({
+			return [...built.files.keys()].filter((path) => path.startsWith(below) && !/(^|\/)\.|[#%?]/.test(path)).map((path) => new OFieldIri({
 				...tree,
 				subpath: path
 			}).toString()).sort();
@@ -2625,7 +2635,10 @@ var ReadOnlyNodeStorage = class ReadOnlyNodeStorage extends TypedSmartObject {
 			at: (file) => ReadOnlyNodeFolder.urlOf(file),
 			held: () => true
 		};
-		if (!folder.exists) throw new Error(`no folder at ${located}`);
+		if (!folder.exists) {
+			if (this.hasSync(located)) throw fileThere();
+			return [];
+		}
 		return [...new Set([...stored(folder)].filter(held).map(at))].sort();
 	}
 	#built(location) {
